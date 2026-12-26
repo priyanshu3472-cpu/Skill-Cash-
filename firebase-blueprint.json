@@ -1,0 +1,304 @@
+{
+  "entities": {
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Private authenticated learner & affiliate account profile containing PII.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "firstName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "email": { "type": "string", "format": "email", "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 10, "maxLength": 20 },
+        "referralCode": { "type": "string", "minLength": 7, "maxLength": 16, "pattern": "^[a-z]{3}-[a-z0-9]{4,8}$" },
+        "referredBy": { "type": ["string", "null"], "maxLength": 128 },
+        "referredByCode": { "type": ["string", "null"], "maxLength": 16 },
+        "tierId": { "type": "string", "enum": ["startup", "standard", "creator", "pro", "premium"] },
+        "totalReferrals": { "type": "integer", "minimum": 0, "maximum": 100000 },
+        "withdrawalUnlocked": { "type": "boolean" },
+        "hasCompletedPurchase": { "type": "boolean" },
+        "paidOrderId": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^FAM-[A-Za-z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "fullName",
+        "firstName",
+        "email",
+        "phone",
+        "referralCode",
+        "tierId",
+        "totalReferrals",
+        "withdrawalUnlocked",
+        "hasCompletedPurchase",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReferralCodeRecord": {
+      "title": "ReferralCodeRecord",
+      "description": "Public-safe referral code lookup mapping unique first3-alphanum code to referrer UID without PII.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 7, "maxLength": 16, "pattern": "^[a-z]{3}-[a-z0-9]{4,8}$" },
+        "referrerUid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referrerFirstName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "activeTierId": { "type": "string", "enum": ["startup", "standard", "creator", "pro", "premium"] },
+        "uplineUid": { "type": ["string", "null"], "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "referrerUid", "referrerFirstName", "activeTierId", "createdAt"]
+    },
+    "ReferralEvent": {
+      "title": "ReferralEvent",
+      "description": "Real-time referral attribution event linking a buyer signup/order to the verified referrer.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referrerUid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referredUid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referredName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "orderId": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "packageName": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "packagePrice": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+        "commissionAmount": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+        "overrideType": { "type": "string", "enum": ["direct", "passive_t1"] },
+        "directSellerUid": { "type": ["string", "null"], "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Pending", "Counted"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "referrerUid",
+        "referredUid",
+        "referredName",
+        "orderId",
+        "packageName",
+        "packagePrice",
+        "commissionAmount",
+        "status",
+        "createdAt"
+      ]
+    },
+    "PurchaseOrder": {
+      "title": "PurchaseOrder",
+      "description": "Verified course pack order with Affiliate vs Direct-to-Founder settlement split.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "packageName": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "packagePrice": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+        "referredBy": { "type": ["string", "null"], "maxLength": 128 },
+        "passiveReferrerUid": { "type": ["string", "null"], "maxLength": 128 },
+        "isDirectFounderSale": { "type": "boolean" },
+        "affiliateCommission": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+        "passiveOverrideCommission": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+        "founderFundAmount": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+        "referrerTierAtSale": { "type": ["string", "null"], "maxLength": 40 },
+        "paymentOrderId": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^FAM-[A-Za-z0-9_\\-]+$" },
+        "utrNumber": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "paymentProvider": { "type": "string", "enum": ["FamGateway"] },
+        "paymentVerified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "orderId",
+        "userId",
+        "buyerName",
+        "packageName",
+        "packagePrice",
+        "isDirectFounderSale",
+        "affiliateCommission",
+        "passiveOverrideCommission",
+        "founderFundAmount",
+        "createdAt"
+      ]
+    },
+    "WithdrawalRequest": {
+      "title": "WithdrawalRequest",
+      "description": "INR affiliate payout request supporting UPI ID and Bank Transfer (IMPS/NEFT) only.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "amount": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+        "method": { "type": "string", "enum": ["UPI", "Bank Transfer"] },
+        "upiId": { "type": "string", "maxLength": 100 },
+        "bankAccountNumber": { "type": "string", "maxLength": 24 },
+        "bankIfsc": { "type": "string", "maxLength": 16 },
+        "bankHolderName": { "type": "string", "maxLength": 80 },
+        "destinationLabel": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["Processing", "Completed", "Failed"] },
+        "transactionId": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "userId",
+        "userName",
+        "amount",
+        "method",
+        "destinationLabel",
+        "status",
+        "transactionId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BroadcastMessage": {
+      "title": "BroadcastMessage",
+      "description": "Official read-only broadcast published exclusively by Admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tag": { "type": "string", "enum": ["ANNOUNCEMENT", "RESOURCE UPDATE", "PAYOUT NOTICE"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 2, "maxLength": 1500 },
+        "createdByUid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tag", "title", "body", "createdByUid", "createdAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Private 1-on-1 support ticket with live 3-step progression (Submitted -> In Progress -> Resolved).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ticketCode": { "type": "string", "minLength": 5, "maxLength": 24, "pattern": "^#TK-[A-Z0-9]{4,12}$" },
+        "userId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "enum": ["Affiliate Payout", "Course Access", "Certificate Issue", "Technical/Other"] },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "attachmentName": { "type": "string", "maxLength": 140 },
+        "attachmentDataUrl": { "type": "string", "maxLength": 280000 },
+        "status": { "type": "string", "enum": ["Submitted", "In Progress", "Resolved"] },
+        "priority": { "type": "string", "enum": ["Normal", "High"] },
+        "assignedLabel": { "type": "string", "maxLength": 80 },
+        "lastMessagePreview": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ticketCode",
+        "userId",
+        "userName",
+        "category",
+        "subject",
+        "description",
+        "status",
+        "priority",
+        "assignedLabel",
+        "lastMessagePreview",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TicketMessage": {
+      "title": "TicketMessage",
+      "description": "Message inside a support ticket thread subcollection.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ticketId": { "type": "string", "minLength": 4, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderUid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "senderRole": { "type": "string", "enum": ["user", "support"] },
+        "body": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ticketId", "senderUid", "senderName", "senderRole", "body", "createdAt"]
+    },
+    "HubResource": {
+      "title": "HubResource",
+      "description": "Admin-managed Promo Tools & Course PDF Resource slot.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slotKey": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "category": { "type": "string", "enum": ["promo_brochure", "promo_startup", "promo_banners", "promo_swipes", "course_resource"] },
+        "courseId": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 600 },
+        "kind": { "type": "string", "enum": ["pdf", "banner", "swipe", "link"] },
+        "filename": { "type": "string", "maxLength": 140 },
+        "url": { "type": "string", "maxLength": 600 },
+        "sections": { "type": "array", "maxItems": 25, "items": { "type": "string", "maxLength": 600 } },
+        "published": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "slotKey", "category", "title", "kind", "published", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "Real-time notification item targeted to a specific user UID.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetUid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "kind": { "type": "string", "enum": ["broadcast", "ticket", "referral", "resource"] },
+        "refId": { "type": "string", "maxLength": 80 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "targetUid", "title", "body", "kind", "read", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Private user account profiles (PII isolated to owner & admin)."
+    },
+    "/admins/{userId}": {
+      "schema": { "type": "object" },
+      "description": "Admin role assignment documents."
+    },
+    "/referralCodes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCodeRecord" },
+      "description": "Public-safe unique referral code reservation registry (no PII)."
+    },
+    "/referrals/{referralId}": {
+      "schema": { "$ref": "#/entities/ReferralEvent" },
+      "description": "Attributed referral records scoped to referrerUid, referredUid, or admin."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/PurchaseOrder" },
+      "description": "Verified order ledger scoped to buyer userId, referrer UID, or admin."
+    },
+    "/broadcasts/{broadcastId}": {
+      "schema": { "$ref": "#/entities/BroadcastMessage" },
+      "description": "Read-only Broadcast messages published exclusively by Admin."
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Support tickets raised by users and managed by Admin."
+    },
+    "/supportTickets/{ticketId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/TicketMessage" },
+      "description": "Real-time messages inside a support ticket thread."
+    },
+    "/resources/{resourceId}": {
+      "schema": { "$ref": "#/entities/HubResource" },
+      "description": "Admin-managed Promo Tools and Course PDF resources."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "Per-user real-time notification inbox."
+    },
+    "/withdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/WithdrawalRequest" },
+      "description": "Affiliate INR payout requests and transaction history scoped to owner & admin."
+    }
+  }
+}

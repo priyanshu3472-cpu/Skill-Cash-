@@ -1,0 +1,6 @@
+{
+  "name": "EduCash",
+  "description": "Learn high-income skills and earn up to 71% commission with EduCash.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

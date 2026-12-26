@@ -1,0 +1,110 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Barlow Condensed", sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-serif: "Playfair Display", Georgia, serif;
+  --font-mono: "JetBrains Mono", monospace;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: #080c09;
+    color: #f8fafc;
+    overflow-x: hidden;
+  }
+}
+
+/* Cinematic 3D leftward scroll transitions */
+@keyframes cinematic-enter-from-right {
+  0% {
+    opacity: 0;
+    transform: translate3d(72px, 0, 0) scale(0.92) rotateY(-14deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotateY(0deg);
+  }
+}
+
+@keyframes cinematic-enter-from-left {
+  0% {
+    opacity: 0;
+    transform: translate3d(-72px, 0, 0) scale(0.92) rotateY(14deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotateY(0deg);
+  }
+}
+
+@keyframes float-card {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotateY(-6deg) rotateX(2deg);
+  }
+  50% {
+    transform: translate3d(0, -8px, 0) rotateY(4deg) rotateX(-2deg);
+  }
+}
+
+@keyframes float-pill-slow {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -5px, 0);
+  }
+}
+
+@keyframes orbit-spin {
+  0% {
+    transform: rotateX(72deg) rotateZ(0deg);
+  }
+  100% {
+    transform: rotateX(72deg) rotateZ(360deg);
+  }
+}
+
+.animate-cinematic-left {
+  animation: cinematic-enter-from-right 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-cinematic-right {
+  animation: cinematic-enter-from-left 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-float-card {
+  animation: float-card 5.5s ease-in-out infinite;
+  transform-style: preserve-3d;
+}
+
+.animate-float-pill {
+  animation: float-pill-slow 4.2s ease-in-out infinite;
+}
+
+.animate-orbit-ring {
+  animation: orbit-spin 16s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-cinematic-left,
+  .animate-cinematic-right,
+  .animate-float-card,
+  .animate-float-pill,
+  .animate-orbit-ring {
+    animation: none !important;
+  }
+}
+
+/* Subtle emerald grid overlay for hero */
+.hero-grid-mask {
+  background-image:
+    linear-gradient(to right, rgba(34, 197, 94, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(34, 197, 94, 0.08) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(ellipse 68% 70% at 74% 38%, #000 10%, transparent 80%);
+}
