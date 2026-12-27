@@ -624,12 +624,34 @@ async function createApp() {
   const httpServer = http.createServer(app);
 
   if (process.env.NODE_ENV !== 'production') {
-    const hmrOption = process.env.DISABLE_HMR === 'true' ? false : { server: httpServer };
+    const disableHmr = process.env.DISABLE_HMR === 'true';
+    const hmrOption = disableHmr ? false : { server: httpServer };
     let viteMiddleware: express.RequestHandler | null = null;
     const viteReady = import('vite')
       .then(({ createServer: createViteServer }) =>
         createViteServer({
-          server: { middlewareMode: true, hmr: hmrOption },
+          server: {
+            middlewareMode: true,
+            hmr: hmrOption,
+            ...(disableHmr ? { ws: false } : {}),
+          },
+          plugins: disableHmr
+            ? [
+                {
+                  name: 'disable-hmr-websocket-connect',
+                  enforce: 'post',
+                  transform(code: string, id: string) {
+                    if (id.includes('vite/dist/client/client.mjs')) {
+                      return code.replace(
+                        /let wsTransport = createWebSocketModuleRunnerTransport\(\{[\s\S]*?\}\);/,
+                        'let wsTransport = { connect() {}, disconnect() {}, send() {} };',
+                      );
+                    }
+                    return undefined;
+                  },
+                },
+              ]
+            : undefined,
           appType: 'spa',
         }),
       )

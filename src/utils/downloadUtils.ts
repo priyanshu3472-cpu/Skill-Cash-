@@ -115,9 +115,9 @@ function drawInstructorSignatureAndName(
   ctx.stroke();
 
   ctx.fillStyle = '#182235';
-  ctx.font = '600 22px Georgia, serif';
+  ctx.font = '600 20px Georgia, serif';
   ctx.textAlign = 'center';
-  ctx.fillText(instructorName, cx, baselineY - 6);
+  ctx.fillText(instructorName, cx, baselineY - 6, 440);
   ctx.restore();
 }
 
@@ -165,8 +165,8 @@ export async function downloadCertificatePdf(
   ctx.fillText(record.studentName, size * 0.5, size * 0.395);
 
   // Course Title centered over second horizontal line (~52% y)
-  ctx.font = 'bold 38px Georgia, serif';
-  ctx.fillText(record.courseTitle, size * 0.5, size * 0.51);
+  ctx.font = 'bold 34px Georgia, serif';
+  ctx.fillText(record.courseTitle, size * 0.5, size * 0.51, size * 0.72);
 
   // Date of Issue over Date line
   ctx.font = '600 18px "Plus Jakarta Sans", sans-serif';

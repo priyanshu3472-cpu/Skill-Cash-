@@ -1,8 +1,11 @@
-import React, { useState } from 'react';
-import { ArrowLeft, Award, Search, ShieldCheck, XCircle } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowLeft, Award, Check, Copy, Search, ShieldCheck, XCircle } from 'lucide-react';
+import { fetchPublicCertificateById } from '../services/educashRealtime';
 import {
   findCertificateById,
   getVerificationUrl,
+  saveIssuedCertificate,
+  type IssuedCertificateRecord,
 } from '../utils/learningWorkspace';
 import { CertificateTemplateView } from './dashboard/CertificateTemplateView';
 import { GoldEduCashLogo } from './dashboard/DashboardIcons';
@@ -19,7 +22,46 @@ export const CertificateVerifyPage: React.FC<CertificateVerifyPageProps> = ({
   onBackHome,
 }) => {
   const [lookupInput, setLookupInput] = useState(credentialId);
-  const record = findCertificateById(credentialId);
+  const [record, setRecord] = useState<IssuedCertificateRecord | null>(() =>
+    findCertificateById(credentialId),
+  );
+  const [checkingRegistry, setCheckingRegistry] = useState<boolean>(Boolean(credentialId.trim()));
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  useEffect(() => {
+    setLookupInput(credentialId);
+    const cleaned = credentialId.trim();
+    if (!cleaned) {
+      setRecord(null);
+      setCheckingRegistry(false);
+      return;
+    }
+
+    const localMatch = findCertificateById(cleaned);
+    setRecord(localMatch);
+    setCheckingRegistry(!localMatch);
+
+    let active = true;
+    fetchPublicCertificateById(cleaned)
+      .then((remoteRecord) => {
+        if (!active) return;
+        if (remoteRecord) {
+          saveIssuedCertificate(remoteRecord);
+          setRecord(remoteRecord);
+        }
+      })
+      .catch(() => {
+        // Keep local/seeded record fallback cleanly if offline
+      })
+      .finally(() => {
+        if (active) setCheckingRegistry(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [credentialId]);
+
   const verificationUrl = getVerificationUrl(record?.credentialId ?? credentialId);
 
   const handleLookupSubmit = (e: React.FormEvent) => {
@@ -27,6 +69,16 @@ export const CertificateVerifyPage: React.FC<CertificateVerifyPageProps> = ({
     const cleaned = lookupInput.trim().toUpperCase();
     if (!cleaned) return;
     onNavigateCredential(cleaned);
+  };
+
+  const handleCopyVerifyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(verificationUrl);
+    } catch {
+      // ignore clipboard errors
+    }
+    setCopiedLink(true);
+    window.setTimeout(() => setCopiedLink(false), 1800);
   };
 
   return (
@@ -66,7 +118,7 @@ export const CertificateVerifyPage: React.FC<CertificateVerifyPageProps> = ({
               type="text"
               value={lookupInput}
               onChange={(e) => setLookupInput(e.target.value)}
-              placeholder="Enter Credential ID (e.g. EC-FSWD-2026-8492)"
+              placeholder="Enter Credential ID (e.g. EC-FSWD-2026-8492 or EC-AICC-2026-4107)"
               aria-label="Credential ID Lookup"
               className="w-full pl-10 pr-4 py-2 rounded-xl bg-[#090B0E] border border-[#1E232B] focus:border-[#D4AF37] focus:outline-none text-xs sm:text-sm font-mono text-white"
             />
@@ -79,7 +131,38 @@ export const CertificateVerifyPage: React.FC<CertificateVerifyPageProps> = ({
           </button>
         </form>
 
-        {record ? (
+        {!credentialId.trim() ? (
+          <section className="rounded-2xl bg-[#111419] border border-[#D4AF37]/35 p-8 text-center space-y-3">
+            <ShieldCheck className="w-10 h-10 text-[#D4AF37] mx-auto" />
+            <h1 className="text-lg font-bold text-white">EduCash Public Credential Verifier</h1>
+            <p className="text-xs sm:text-sm text-slate-400 max-w-lg mx-auto">
+              Scan the QR code printed on any EduCash Certificate PDF or enter the Credential ID
+              above to verify authenticity directly from the public EduCash registry.
+            </p>
+            <div className="pt-2 flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => onNavigateCredential('EC-AICC-2026-4107')}
+                className="px-3.5 py-1.5 rounded-lg border border-[#D4AF37]/40 text-xs font-mono text-[#F3DC8B] hover:bg-[#D4AF37]/10 cursor-pointer"
+              >
+                Sample: EC-AICC-2026-4107
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateCredential('EC-FSWD-2026-8492')}
+                className="px-3.5 py-1.5 rounded-lg border border-[#D4AF37]/40 text-xs font-mono text-[#F3DC8B] hover:bg-[#D4AF37]/10 cursor-pointer"
+              >
+                Sample: EC-FSWD-2026-8492
+              </button>
+            </div>
+          </section>
+        ) : checkingRegistry && !record ? (
+          <section className="rounded-2xl bg-[#111419] border border-[#1E232B] p-8 text-center space-y-3">
+            <div className="w-8 h-8 rounded-full border-2 border-[#D4AF37] border-t-transparent animate-spin mx-auto" />
+            <h1 className="text-base font-semibold text-white">Checking EduCash Registry...</h1>
+            <p className="text-xs text-slate-400 font-mono">{credentialId.toUpperCase()}</p>
+          </section>
+        ) : record ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Verified Details Card */}
             <section
@@ -127,6 +210,19 @@ export const CertificateVerifyPage: React.FC<CertificateVerifyPageProps> = ({
                   </dd>
                 </div>
               </dl>
+
+              <button
+                type="button"
+                onClick={() => void handleCopyVerifyLink()}
+                className="w-full py-2 px-3 rounded-xl border border-[#1E232B] hover:border-[#D4AF37]/45 bg-[#090B0E] text-xs font-medium text-slate-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {copiedLink ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+                <span>{copiedLink ? 'Verification Link Copied' : 'Copy Public Verification Link'}</span>
+              </button>
             </section>
 
             {/* Rendered Certificate Artwork */}

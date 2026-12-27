@@ -1,7 +1,8 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Clock,
+  ExternalLink,
   Forward,
   Maximize,
   Monitor,
@@ -16,6 +17,7 @@ import {
 import {
   formatTimerSeconds,
   formatWatchHoursSummary,
+  parseYouTubeSource,
   type ModuleWatchRecord,
   type WorkspaceModule,
 } from '../../utils/learningWorkspace';
@@ -37,7 +39,7 @@ declare global {
       Player: new (
         elementId: string,
         config: {
-          videoId: string;
+          videoId?: string;
           width?: string | number;
           height?: string | number;
           playerVars?: Record<string, string | number>;
@@ -59,8 +61,10 @@ declare global {
 }
 
 interface CourseVideoPlayerProps {
-  youtubeVideoId: string;
+  youtubeSource: string;
   instructorName: string;
+  playlistLabel?: string;
+  activeChapterLabel?: string;
   module: WorkspaceModule;
   watchRecord?: ModuleWatchRecord;
   courseProgressPercent: number;
@@ -114,8 +118,10 @@ function ensureYouTubeApi(): Promise<boolean> {
 }
 
 export const CourseVideoPlayer: React.FC<CourseVideoPlayerProps> = ({
-  youtubeVideoId,
+  youtubeSource,
   instructorName,
+  playlistLabel,
+  activeChapterLabel,
   module,
   watchRecord,
   courseProgressPercent,
@@ -130,6 +136,8 @@ export const CourseVideoPlayer: React.FC<CourseVideoPlayerProps> = ({
   const playerWrapperId = useId().replace(/:/g, '');
   const containerRef = useRef<HTMLDivElement | null>(null);
   const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
+
+  const parsedYouTube = useMemo(() => parseYouTubeSource(youtubeSource), [youtubeSource]);
 
   const chapterStart = module.startSeconds;
   const chapterDuration = Math.max(10, module.endSeconds - module.startSeconds);
@@ -154,7 +162,6 @@ export const CourseVideoPlayer: React.FC<CourseVideoPlayerProps> = ({
   const latestOffsetRef = useRef(elapsedSeconds);
   latestOffsetRef.current = elapsedSeconds;
 
-  // Reset elapsed offset when switching modules (resuming from saved watchRecord!)
   useEffect(() => {
     const resumeOffset = watchRecord
       ? Math.max(0, Math.min(chapterDuration, watchRecord.lastPositionSeconds - chapterStart))
@@ -164,10 +171,20 @@ export const CourseVideoPlayer: React.FC<CourseVideoPlayerProps> = ({
     setAntiCheatNotice(null);
   }, [module.id, chapterStart, chapterDuration, module.initialElapsedSeconds]);
 
-  // Initialize real YouTube IFrame Player API cleanly per course video & module chapter
+  // Initialize YouTube IFrame Player API cleanly for single video OR playlist
   useEffect(() => {
     let cancelled = false;
     setYtReady(false);
+
+    if (parsedYouTube.kind === 'unconfigured') {
+      try {
+        ytPlayerRef.current?.destroy();
+      } catch {
+        // ignore
+      }
+      ytPlayerRef.current = null;
+      return;
+    }
 
     ensureYouTubeApi().then((loaded) => {
       if (cancelled || !loaded || !window.YT?.Player) return;
@@ -176,24 +193,32 @@ export const CourseVideoPlayer: React.FC<CourseVideoPlayerProps> = ({
 
       try {
         ytPlayerRef.current?.destroy();
+        const playerVars: Record<string, string | number> = {
+          enablejsapi: 1,
+          origin: window.location.origin,
+          rel: 0,
+          modestbranding: 1,
+          controls: 1,
+        };
+        if (parsedYouTube.kind === 'playlist' && parsedYouTube.playlistId) {
+          playerVars.listType = 'playlist';
+          playerVars.list = parsedYouTube.playlistId;
+        } else if (parsedYouTube.playlistId) {
+          playerVars.list = parsedYouTube.playlistId;
+        }
+
         ytPlayerRef.current = new window.YT.Player(`yt-slot-${playerWrapperId}`, {
-          videoId: youtubeVideoId,
+          videoId: parsedYouTube.kind === 'video' ? parsedYouTube.videoId : undefined,
           width: '100%',
           height: '100%',
-          playerVars: {
-            enablejsapi: 1,
-            origin: window.location.origin,
-            rel: 0,
-            modestbranding: 1,
-            controls: 0,
-            start: module.startSeconds,
-            end: module.endSeconds,
-          },
+          playerVars,
           events: {
             onReady: () => {
               if (cancelled) return;
               setYtReady(true);
-              ytPlayerRef.current?.seekTo(chapterStart + latestOffsetRef.current, true);
+              if (parsedYouTube.kind === 'video' && parsedYouTube.startSeconds) {
+                ytPlayerRef.current?.seekTo(parsedYouTube.startSeconds, true);
+              }
             },
             onStateChange: (ev) => {
               if (cancelled || !window.YT?.PlayerState) return;
@@ -226,31 +251,20 @@ export const CourseVideoPlayer: React.FC<CourseVideoPlayerProps> = ({
       }
       ytPlayerRef.current = null;
     };
-  }, [youtubeVideoId, module.id, module.startSeconds, module.endSeconds, playerWrapperId]);
+  }, [
+    parsedYouTube.kind,
+    parsedYouTube.videoId,
+    parsedYouTube.playlistId,
+    parsedYouTube.startSeconds,
+    module.id,
+    playerWrapperId,
+  ]);
 
   // Real-time 1s timeline tick + 10-second Anti-Cheat Heartbeat
   useEffect(() => {
     if (!isPlaying) return;
 
     const timerTick = window.setInterval(() => {
-      if (ytReady && ytPlayerRef.current) {
-        try {
-          const ytAbs = ytPlayerRef.current.getCurrentTime();
-          if (ytAbs >= module.startSeconds && ytAbs <= module.endSeconds) {
-            const offset = Math.floor(ytAbs - module.startSeconds);
-            setElapsedSeconds(offset);
-            if (ytAbs >= module.endSeconds - 1) {
-              ytPlayerRef.current.pauseVideo();
-              setIsPlaying(false);
-              onCompleteLessonBoost();
-            }
-            return;
-          }
-        } catch {
-          // fall back to smooth clock sync
-        }
-      }
-
       setElapsedSeconds((prev) => {
         const next = prev + Math.round(playbackRate);
         if (next >= chapterDuration) {
@@ -275,12 +289,9 @@ export const CourseVideoPlayer: React.FC<CourseVideoPlayerProps> = ({
     };
   }, [
     isPlaying,
-    ytReady,
     playbackRate,
     chapterStart,
     chapterDuration,
-    module.startSeconds,
-    module.endSeconds,
     onHeartbeat,
     onCompleteLessonBoost,
   ]);
@@ -309,15 +320,14 @@ export const CourseVideoPlayer: React.FC<CourseVideoPlayerProps> = ({
     const delta = clamped - elapsedSeconds;
     setElapsedSeconds(clamped);
 
-    if (ytReady && ytPlayerRef.current) {
+    if (ytReady && ytPlayerRef.current && parsedYouTube.kind === 'video') {
       try {
-        ytPlayerRef.current.seekTo(chapterStart + clamped, true);
+        ytPlayerRef.current.seekTo(clamped, true);
       } catch {
         // ignore
       }
     }
 
-    // Immediate anti-cheat guard verification on seek
     const guard = onHeartbeat(chapterStart + clamped, playbackRate);
     if (guard.seekBlocked && delta > 15) {
       setAntiCheatNotice('Seek-ahead blocked: watch time is only credited for continuous viewing.');
@@ -354,7 +364,9 @@ export const CourseVideoPlayer: React.FC<CourseVideoPlayerProps> = ({
 
   const handleShare = async () => {
     try {
-      const shareUrl = `${window.location.origin}/?lesson=${module.id}&v=${youtubeVideoId}`;
+      const shareUrl =
+        parsedYouTube.watchUrl ??
+        `${window.location.origin}/?lesson=${encodeURIComponent(module.id)}`;
       await navigator.clipboard.writeText(shareUrl);
     } catch {
       // clipboard optional
@@ -378,6 +390,12 @@ export const CourseVideoPlayer: React.FC<CourseVideoPlayerProps> = ({
   };
 
   const watchSummary = formatWatchHoursSummary(watchedMinutes, totalHours);
+  const ytSourceTag =
+    parsedYouTube.kind === 'playlist'
+      ? `PLAYLIST:${parsedYouTube.playlistId}`
+      : parsedYouTube.kind === 'video'
+        ? `YT:${parsedYouTube.videoId}`
+        : 'ADMIN SLOT READY';
 
   return (
     <div
@@ -391,37 +409,41 @@ export const CourseVideoPlayer: React.FC<CourseVideoPlayerProps> = ({
         {/* Live YouTube IFrame Player API Slot (visible while playing if loaded) */}
         <div
           className={`absolute inset-0 transition-opacity duration-200 ${
-            isPlaying && ytReady ? 'opacity-100 z-[1]' : 'opacity-0 pointer-events-none'
+            isPlaying && ytReady && parsedYouTube.kind !== 'unconfigured'
+              ? 'opacity-100 z-[3]'
+              : 'opacity-0 pointer-events-none'
           }`}
         >
           <div id={`yt-slot-${playerWrapperId}`} className="w-full h-full" />
         </div>
 
-        {/* Rich Studio Lesson Stage (Poster when paused + fallback if YouTube blocked) */}
+        {/* Rich Studio Lesson Stage (Poster when paused + configurable slot when YouTube URL pending) */}
         <div className="absolute inset-0 flex text-[10px] sm:text-xs font-mono text-slate-300">
           {/* Explorer Sidebar */}
           <div className="hidden sm:flex flex-col w-44 bg-[#14171D] border-r border-white/[0.06] pt-12 px-2.5 pb-16 shrink-0">
             <p className="text-[9px] uppercase tracking-wider text-slate-500 font-semibold px-1.5 mb-2">
-              Explorer • EduCash
+              Module {module.number} &bull; EduCash
             </p>
             <div className="space-y-1 text-[11px]">
               <div className="px-2 py-1 rounded bg-white/[0.06] text-[#E5C76B] truncate">
                 {module.codeFileName}
               </div>
-              <div className="px-2 py-1 text-slate-400 truncate">auth.middleware.ts</div>
-              <div className="px-2 py-1 text-slate-400 truncate">order.routing.ts</div>
-              <div className="px-2 py-1 text-slate-500 truncate">package.json</div>
+              {module.chapters?.slice(0, 3).map((ch) => (
+                <div key={ch.id} className="px-2 py-1 text-slate-400 truncate">
+                  {ch.code} {ch.title}
+                </div>
+              ))}
             </div>
           </div>
 
-          {/* Code Editor + Terminal Split */}
+          {/* Code Editor + Terminal / Video Slot Info */}
           <div className="flex-1 flex flex-col bg-[#181B22] pt-11 sm:pt-12 pb-16 min-w-0">
-            <div className="flex items-center justify-between px-3 py-1.5 bg-[#13161C] border-b border-white/[0.06]">
+            <div className="flex items-center justify-between px-3 py-1.5 bg-[#13161C] border-b border-white/[0.06] gap-2">
               <span className="text-[10px] sm:text-[11px] text-[#E5C76B] truncate">
                 {module.codeFileName} &bull; {instructorName}
               </span>
-              <span className="text-[9px] sm:text-[10px] text-slate-500">
-                YT:{youtubeVideoId}
+              <span className="text-[9px] sm:text-[10px] text-slate-400 shrink-0">
+                {ytSourceTag}
               </span>
             </div>
 
@@ -444,13 +466,19 @@ export const CourseVideoPlayer: React.FC<CourseVideoPlayerProps> = ({
                   </span>
                 </div>
               ))}
+
+              {parsedYouTube.kind === 'unconfigured' && (
+                <div className="mt-2 rounded-lg bg-[#D4AF37]/10 border border-[#D4AF37]/30 px-2.5 py-1.5 text-[10px] sm:text-[11px] text-[#F3DC8B] font-sans">
+                  {playlistLabel ? `${playlistLabel} — ` : ''}YouTube URL slot ready (Admin can paste video or playlist link in Admin &rarr; Courses &amp; Quizzes).
+                </div>
+              )}
             </div>
 
             <div className="hidden sm:block mx-3 mb-2 rounded-lg bg-[#0E1116] border border-white/[0.07] px-3 py-2">
               <div className="flex items-center gap-3 text-[9px] uppercase tracking-wider text-slate-500 mb-1">
-                <span>Problems</span>
-                <span>Output</span>
-                <span className="text-[#D4AF37] border-b border-[#D4AF37]">Terminal</span>
+                <span>Curriculum</span>
+                <span>Study Guide</span>
+                <span className="text-[#D4AF37] border-b border-[#D4AF37]">Player Status</span>
               </div>
               {module.terminalLines.slice(0, 2).map((t, idx) => (
                 <p key={`${module.id}-term-${idx}`} className="text-[10px] text-slate-300 truncate">
@@ -462,12 +490,30 @@ export const CourseVideoPlayer: React.FC<CourseVideoPlayerProps> = ({
         </div>
 
         {/* Top Title + Action Overlay */}
-        <div className="absolute inset-x-0 top-0 z-10 bg-gradient-to-b from-black/80 via-black/45 to-transparent px-3.5 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-3">
-          <p className="text-xs sm:text-[15px] font-medium text-white truncate">
-            {module.lessonTitle}
-          </p>
+        <div className="absolute inset-x-0 top-0 z-10 bg-gradient-to-b from-black/85 via-black/45 to-transparent px-3.5 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs sm:text-[15px] font-medium text-white truncate">
+              {activeChapterLabel || module.lessonTitle}
+            </p>
+            <p className="text-[10px] text-slate-300/90 truncate">
+              Instructor: {instructorName}
+            </p>
+          </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {parsedYouTube.watchUrl && (
+              <a
+                href={parsedYouTube.watchUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Open in YouTube"
+                className="h-7 sm:h-8 px-2.5 rounded-full bg-black/65 hover:bg-black/85 text-[#F3DC8B] border border-[#D4AF37]/40 inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-semibold"
+              >
+                <ExternalLink className="w-3 h-3" />
+                <span className="hidden sm:inline">YouTube</span>
+              </a>
+            )}
+
             <button
               type="button"
               onClick={onToggleBookmark}
@@ -499,18 +545,20 @@ export const CourseVideoPlayer: React.FC<CourseVideoPlayerProps> = ({
         </div>
 
         {/* Clickable Stage Center Play/Pause Surface */}
-        <button
-          type="button"
-          onClick={togglePlayPause}
-          aria-label={isPlaying ? 'Pause lesson video' : 'Play lesson video'}
-          className="absolute inset-0 z-[2] flex items-center justify-center focus:outline-none cursor-pointer group"
-        >
-          {!isPlaying && (
-            <span className="w-10 h-10 sm:w-14 sm:h-14 rounded-full bg-black/65 border border-[#D4AF37]/50 text-[#F3DC8B] flex items-center justify-center shadow-lg opacity-85 group-hover:opacity-100 group-hover:scale-105 transition-all">
-              <Play className="w-4 h-4 sm:w-6 sm:h-6 fill-current ml-0.5" />
-            </span>
-          )}
-        </button>
+        {(!isPlaying || !ytReady || parsedYouTube.kind === 'unconfigured') && (
+          <button
+            type="button"
+            onClick={togglePlayPause}
+            aria-label={isPlaying ? 'Pause lesson video' : 'Play lesson video'}
+            className="absolute inset-0 z-[2] flex items-center justify-center focus:outline-none cursor-pointer group"
+          >
+            {!isPlaying && (
+              <span className="w-10 h-10 sm:w-14 sm:h-14 rounded-full bg-black/65 border border-[#D4AF37]/50 text-[#F3DC8B] flex items-center justify-center shadow-lg opacity-85 group-hover:opacity-100 group-hover:scale-105 transition-all">
+                <Play className="w-4 h-4 sm:w-6 sm:h-6 fill-current ml-0.5" />
+              </span>
+            )}
+          </button>
+        )}
 
         {/* Bottom Scrubber & Controls Overlay */}
         <div className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/95 via-black/75 to-transparent pt-5 pb-2 px-3 sm:px-4">
@@ -682,7 +730,7 @@ export const CourseVideoPlayer: React.FC<CourseVideoPlayerProps> = ({
         </div>
       </div>
 
-      {/* Mobile Watch-Hours Tracked Bar Attached Under Video (Matches Mobile Mockup) */}
+      {/* Mobile Watch-Hours Tracked Bar Attached Under Video */}
       <div className="sm:hidden px-3 py-2 bg-[#0F1217] border-t border-[#1E232B] flex items-center gap-1.5 text-[11px] text-slate-300">
         <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
         <span className="tabular-nums whitespace-nowrap">

@@ -29,7 +29,11 @@ import {
   type BrandCampaignStatus,
 } from '../../utils/adminWorkspace';
 import { isSafeExternalHttpUrl } from '../../utils/authValidation';
-import { COURSE_WORKSPACES } from '../../utils/learningWorkspace';
+import {
+  COURSE_WORKSPACES,
+  parseYouTubeSource,
+  resolveModuleVideoSource,
+} from '../../utils/learningWorkspace';
 
 interface AdminCoursesQuizzesViewProps {
   courses: AdminCourseRecord[];
@@ -169,23 +173,91 @@ export const AdminCoursesQuizzesView: React.FC<AdminCoursesQuizzesViewProps> = (
   const [resType, setResType] = useState<'pdf' | 'link' | 'video'>('pdf');
   const [resUrl, setResUrl] = useState('');
   const [resModuleKey, setResModuleKey] = useState<string>(
-    COURSE_MODULE_OPTIONS[0]?.key ?? 'full-stack-web::fswd-mod-1',
+    COURSE_MODULE_OPTIONS[0]?.key ?? 'ai-content::ai-mod-1',
   );
   const [resError, setResError] = useState<string | null>(null);
   const [resFeedback, setResFeedback] = useState<string | null>(null);
   const [savingResource, setSavingResource] = useState(false);
+
+  // Admin Module YouTube Video / Playlist URL Editor State
+  const [videoCourseId, setVideoCourseId] = useState<string>('ai-content');
+  const [videoDrafts, setVideoDrafts] = useState<Record<string, string>>({});
+  const [savingVideoModId, setSavingVideoModId] = useState<string | null>(null);
+  const [videoFeedback, setVideoFeedback] = useState<string | null>(null);
+  const [videoError, setVideoError] = useState<string | null>(null);
+
+  const activeVideoCourse = COURSE_WORKSPACES[videoCourseId] ?? COURSE_WORKSPACES['ai-content'];
 
   const courseModuleResources = useMemo(
     () => resources.filter((r) => r.category === 'course_resource'),
     [resources],
   );
 
+  const findModuleVideoOverride = (courseId: string, moduleId: string) =>
+    resources.find(
+      (r) =>
+        r.category === 'course_resource' &&
+        r.kind === 'video' &&
+        r.courseId === courseId &&
+        r.moduleId === moduleId &&
+        r.slotKey.startsWith('module_video__'),
+    );
+
+  const handleSaveModuleYouTubeUrl = async (courseId: string, moduleId: string, moduleTitle: string) => {
+    setVideoError(null);
+    setVideoFeedback(null);
+    const existing = findModuleVideoOverride(courseId, moduleId);
+    const fallbackUrl = resolveModuleVideoSource({
+      courseId,
+      moduleId,
+      hubResources: resources,
+    });
+    const rawUrl = (videoDrafts[moduleId] ?? existing?.url ?? fallbackUrl).trim();
+    if (!isSafeExternalHttpUrl(rawUrl)) {
+      setVideoError(`Enter a valid YouTube URL (https://...) for ${moduleTitle}.`);
+      return;
+    }
+    const parsed = parseYouTubeSource(rawUrl);
+    if (parsed.kind === 'unconfigured') {
+      setVideoError(
+        `URL for ${moduleTitle} must be a valid YouTube video (watch?v=... / youtu.be/...) or playlist (playlist?list=...).`,
+      );
+      return;
+    }
+
+    setSavingVideoModId(moduleId);
+    try {
+      await onSaveResource({
+        id: existing?.id,
+        slotKey: `module_video__${courseId}__${moduleId}`.slice(0, 64),
+        category: 'course_resource',
+        courseId,
+        moduleId,
+        moduleTitle: moduleTitle.slice(0, 140),
+        title: `${moduleTitle.slice(0, 110)} — YouTube Link`,
+        description: `${COURSE_WORKSPACES[courseId]?.shortTitle ?? courseId} • ${
+          parsed.kind === 'playlist' ? 'YouTube Playlist' : 'YouTube Video'
+        }`,
+        kind: 'video',
+        url: rawUrl,
+        published: true,
+      });
+      setVideoFeedback(
+        `Saved ${parsed.kind === 'playlist' ? 'YouTube Playlist' : 'YouTube Video'} for "${moduleTitle}". Student players updated immediately.`,
+      );
+    } catch (err) {
+      setVideoError(err instanceof Error ? err.message : 'Unable to save YouTube URL.');
+    } finally {
+      setSavingVideoModId(null);
+    }
+  };
+
   const resetResourceForm = () => {
     setEditingResourceId(null);
     setResTitle('');
     setResType('pdf');
     setResUrl('');
-    setResModuleKey(COURSE_MODULE_OPTIONS[0]?.key ?? 'full-stack-web::fswd-mod-1');
+    setResModuleKey(COURSE_MODULE_OPTIONS[0]?.key ?? 'ai-content::ai-mod-1');
     setResError(null);
   };
 
@@ -844,6 +916,161 @@ export const AdminCoursesQuizzesView: React.FC<AdminCoursesQuizzesViewProps> = (
           </div>
         </section>
       </div>
+
+      {/* No-Code Module YouTube Video & Playlist URL Manager */}
+      <section
+        aria-label="Module YouTube Video Link Manager"
+        className="bg-white rounded-xl border border-slate-200/90 p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200/80 text-[#C9A227] flex items-center justify-center shrink-0">
+              <Video className="w-4 h-4" />
+            </span>
+            <div>
+              <h2 className="text-[15px] font-bold text-slate-900">
+                Module YouTube Video &amp; Playlist URLs (Live No-Code Editor)
+              </h2>
+              <p className="text-xs text-slate-500">
+                Paste or swap YouTube video or playlist URLs per module — changes sync instantly to every student&apos;s video player.
+              </p>
+            </div>
+          </div>
+          <span className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-[11px] font-semibold text-[#8A680E]">
+            Instructor: {activeVideoCourse.instructorName}
+          </span>
+        </div>
+
+        {/* Course Tabs */}
+        <div className="flex flex-wrap gap-1.5">
+          {Object.values(COURSE_WORKSPACES).map((spec) => {
+            const active = spec.courseId === activeVideoCourse.courseId;
+            return (
+              <button
+                key={spec.courseId}
+                type="button"
+                onClick={() => {
+                  setVideoCourseId(spec.courseId);
+                  setVideoError(null);
+                  setVideoFeedback(null);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#C9A227] border-[#C9A227] text-white'
+                    : 'bg-[#F8F9FB] border-slate-200 text-slate-700 hover:border-[#C9A227]'
+                }`}
+              >
+                {spec.shortTitle}
+              </button>
+            );
+          })}
+        </div>
+
+        {videoError && (
+          <p className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-medium text-rose-700">
+            {videoError}
+          </p>
+        )}
+        {videoFeedback && (
+          <p className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-medium text-emerald-700">
+            {videoFeedback}
+          </p>
+        )}
+
+        <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+          {activeVideoCourse.modules.map((mod) => {
+            const override = findModuleVideoOverride(activeVideoCourse.courseId, mod.id);
+            const currentResolved = resolveModuleVideoSource({
+              courseId: activeVideoCourse.courseId,
+              moduleId: mod.id,
+              hubResources: resources,
+            });
+            const draftValue = videoDrafts[mod.id] ?? override?.url ?? currentResolved;
+            const parsedStatus = parseYouTubeSource(draftValue);
+
+            return (
+              <div
+                key={`yt-mgr-${activeVideoCourse.courseId}-${mod.id}`}
+                className="p-3.5 bg-white hover:bg-slate-50/70 flex flex-col lg:flex-row lg:items-center gap-3"
+              >
+                <div className="lg:w-[36%] min-w-0">
+                  <p className="text-xs font-bold text-slate-900 truncate">{mod.title}</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                    <span>Drive: {mod.driveFolderLabel || activeVideoCourse.driveFolderLabel}</span>
+                    <span>&bull;</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded font-semibold text-[10px] ${
+                        parsedStatus.kind === 'playlist'
+                          ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                          : parsedStatus.kind === 'video'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-amber-50 text-amber-700 border border-amber-200'
+                      }`}
+                    >
+                      {parsedStatus.kind === 'playlist'
+                        ? 'YouTube Playlist'
+                        : parsedStatus.kind === 'video'
+                          ? 'YouTube Video'
+                          : 'Awaiting URL'}
+                    </span>
+                    {override && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[10px]">
+                        Admin Override Active
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex-1 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <input
+                    type="url"
+                    value={draftValue}
+                    onChange={(e) =>
+                      setVideoDrafts((prev) => ({ ...prev, [mod.id]: e.target.value }))
+                    }
+                    aria-label={`YouTube URL for ${mod.title}`}
+                    placeholder="https://www.youtube.com/watch?v=... or playlist?list=..."
+                    className="flex-1 h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs text-slate-900 focus:outline-none focus:border-[#C9A227]"
+                  />
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={savingVideoModId === mod.id}
+                      onClick={() =>
+                        void handleSaveModuleYouTubeUrl(
+                          activeVideoCourse.courseId,
+                          mod.id,
+                          mod.title,
+                        )
+                      }
+                      className="h-9 px-3.5 rounded-lg bg-[#C9A227] hover:bg-[#B48E1B] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                    >
+                      {savingVideoModId === mod.id ? 'Saving...' : 'Save URL'}
+                    </button>
+                    {override && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVideoDrafts((prev) => {
+                            const next = { ...prev };
+                            delete next[mod.id];
+                            return next;
+                          });
+                          void onDeleteResource(override.id);
+                          setVideoFeedback(`Reverted "${mod.breadcrumbLabel}" to default link.`);
+                        }}
+                        className="h-9 px-2.5 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
 
       {/* Course Resources Hub Manager (Add / Edit / Delete Module Study Materials, PDFs, Links & Videos) */}
       <section

@@ -401,67 +401,42 @@ export function buildFallbackPracticeQuiz(courseTitle: string, modules: string[]
 
 export function getSandboxSeedCourses(): AdminCourseRecord[] {
   const now = new Date().toISOString();
+  const buildFromDashboard = (
+    courseId: string,
+    tierNumber: 1 | 2 | 3 | 4 | 5,
+    videosCount: number,
+    published: boolean,
+    aiQuizSessionsCount: number,
+  ): AdminCourseRecord => {
+    const dash = DASHBOARD_COURSES.find((c) => c.id === courseId) ?? DASHBOARD_COURSES[0];
+    return {
+      id: dash.id,
+      title: dash.title,
+      tierNumber,
+      minTierId: dash.minTierId,
+      modulesCount: dash.modules.length,
+      videosCount,
+      published,
+      aiQuizEnabled: true,
+      aiQuizSessionsCount,
+      modules: dash.modules.map((m, idx) => ({
+        id: `${dash.id}-mod-${idx + 1}`,
+        title: m,
+        videoCount: Math.max(1, Math.round(videosCount / dash.modules.length)),
+        durationMinutes: 30,
+      })),
+      updatedByUid: 'admin',
+      createdAtIso: now,
+      updatedAtIso: now,
+    };
+  };
+
   return [
-    {
-      id: 'crs-affiliate-fundamentals',
-      title: 'Course 1: Affiliate Marketing Fundamentals',
-      tierNumber: 1,
-      minTierId: 'startup',
-      modulesCount: 6,
-      videosCount: 24,
-      published: true,
-      aiQuizEnabled: true,
-      aiQuizSessionsCount: 1280,
-      modules: DASHBOARD_COURSES[2].modules.map((m, idx) => ({
-        id: `mod-1-${idx + 1}`,
-        title: m,
-        videoCount: 4,
-        durationMinutes: 28,
-      })),
-      updatedByUid: 'admin',
-      createdAtIso: now,
-      updatedAtIso: now,
-    },
-    {
-      id: 'crs-sales-funnels',
-      title: 'Course 2: Advanced Sales Funnels & Traffic',
-      tierNumber: 3,
-      minTierId: 'creator',
-      modulesCount: 8,
-      videosCount: 32,
-      published: true,
-      aiQuizEnabled: true,
-      aiQuizSessionsCount: 1140,
-      modules: DASHBOARD_COURSES[3].modules.map((m, idx) => ({
-        id: `mod-2-${idx + 1}`,
-        title: m,
-        videoCount: 4,
-        durationMinutes: 35,
-      })),
-      updatedByUid: 'admin',
-      createdAtIso: now,
-      updatedAtIso: now,
-    },
-    {
-      id: 'crs-high-ticket-closing',
-      title: 'Course 3: High-Ticket Closing Masterclass',
-      tierNumber: 5,
-      minTierId: 'premium',
-      modulesCount: 10,
-      videosCount: 40,
-      published: false,
-      aiQuizEnabled: true,
-      aiQuizSessionsCount: 1000,
-      modules: DASHBOARD_COURSES[0].modules.map((m, idx) => ({
-        id: `mod-3-${idx + 1}`,
-        title: m,
-        videoCount: 4,
-        durationMinutes: 42,
-      })),
-      updatedByUid: 'admin',
-      createdAtIso: now,
-      updatedAtIso: now,
-    },
+    buildFromDashboard('digital-marketing', 1, 16, true, 1280),
+    buildFromDashboard('ai-content', 2, 15, true, 1190),
+    buildFromDashboard('ui-ux-figma', 3, 20, true, 940),
+    buildFromDashboard('full-stack-web', 4, 28, true, 1140),
+    buildFromDashboard('sales-business', 5, 16, false, 780),
   ];
 }
 

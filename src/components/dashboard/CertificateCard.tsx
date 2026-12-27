@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Award, CheckCircle2, Download, ExternalLink, X } from 'lucide-react';
 import QRCode from 'qrcode';
+import { publishIssuedCertificateToFirestore } from '../../services/educashRealtime';
 import { downloadCertificatePdf } from '../../utils/downloadUtils';
 import {
   computeCertificateStats,
+  countChecklistStats,
   generateCredentialId,
   getVerificationUrl,
   saveIssuedCertificate,
@@ -18,6 +20,7 @@ interface CertificateCardProps {
   tierName: string;
   watchedMinutes: number;
   quizzesPassed: number;
+  checkedChecklistItems?: Record<string, string[]>;
   issuedCredentialId?: string;
   onIssueCredential: (credentialId: string) => void;
   onOpenVerifyRoute: (credentialId: string) => void;
@@ -29,6 +32,7 @@ export const CertificateCard: React.FC<CertificateCardProps> = ({
   learnerName,
   watchedMinutes,
   quizzesPassed,
+  checkedChecklistItems,
   issuedCredentialId,
   onIssueCredential,
   onOpenVerifyRoute,
@@ -38,16 +42,29 @@ export const CertificateCard: React.FC<CertificateCardProps> = ({
   const [qrMiniUrl, setQrMiniUrl] = useState<string>('');
   const [downloading, setDownloading] = useState(false);
 
+  const checklistStats = countChecklistStats(workspace, checkedChecklistItems);
   const stats = computeCertificateStats({
     watchedMinutes,
     totalHours: workspace.totalHours,
     quizzesPassed,
     totalQuizzes: workspace.totalQuizzes,
+    checklistsCompleted: checklistStats.completedChecklists,
+    totalChecklists: checklistStats.totalChecklists,
   });
 
   const activeCredentialId =
     issuedCredentialId ?? generateCredentialId(workspace.credentialPrefix, 8492);
   const verificationUrl = getVerificationUrl(activeCredentialId);
+
+  const issuedDate = useMemo(
+    () =>
+      new Date().toLocaleDateString('en-US', {
+        month: 'long',
+        day: 'numeric',
+        year: 'numeric',
+      }),
+    [],
+  );
 
   const certificateRecord: IssuedCertificateRecord = {
     credentialId: activeCredentialId,
@@ -55,21 +72,24 @@ export const CertificateCard: React.FC<CertificateCardProps> = ({
     courseId: workspace.courseId,
     courseTitle: workspace.shortTitle,
     instructorName: workspace.instructorName,
-    issuedDate: 'December 26, 2026',
+    issuedDate,
   };
 
-  // Automatically issue & persist verified record once unlocked
+  // Automatically issue & persist verified record to local cache and public Firestore registry once unlocked
   useEffect(() => {
     if (stats.isUnlocked) {
       if (!issuedCredentialId) {
         const freshId = generateCredentialId(workspace.credentialPrefix);
-        onIssueCredential(freshId);
-        saveIssuedCertificate({
+        const freshRecord: IssuedCertificateRecord = {
           ...certificateRecord,
           credentialId: freshId,
-        });
+        };
+        onIssueCredential(freshId);
+        saveIssuedCertificate(freshRecord);
+        void publishIssuedCertificateToFirestore(freshRecord).catch(() => {});
       } else {
         saveIssuedCertificate(certificateRecord);
+        void publishIssuedCertificateToFirestore(certificateRecord).catch(() => {});
       }
     }
   }, [stats.isUnlocked, issuedCredentialId, workspace.credentialPrefix]);
@@ -100,6 +120,7 @@ export const CertificateCard: React.FC<CertificateCardProps> = ({
     setDownloading(true);
     try {
       saveIssuedCertificate(certificateRecord);
+      void publishIssuedCertificateToFirestore(certificateRecord).catch(() => {});
       await downloadCertificatePdf(certificateRecord, verificationUrl);
     } finally {
       setDownloading(false);
@@ -132,10 +153,16 @@ export const CertificateCard: React.FC<CertificateCardProps> = ({
             </p>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
               <span className="hidden lg:inline">
-                {quizzesPassed}/{workspace.totalQuizzes} Milestone Quizzes Passed
+                {quizzesPassed}/{workspace.totalQuizzes} Self-Check Quizzes Passed
+                {stats.totalChecklists > 0
+                  ? ` • ${stats.checklistsCompleted}/${stats.totalChecklists} Checklists`
+                  : ''}
               </span>
               <span className="lg:hidden">
                 {quizzesPassed}/{workspace.totalQuizzes} Quizzes Passed
+                {stats.totalChecklists > 0
+                  ? ` • ${stats.checklistsCompleted}/${stats.totalChecklists} Checklists`
+                  : ''}
               </span>
             </p>
 
@@ -143,7 +170,9 @@ export const CertificateCard: React.FC<CertificateCardProps> = ({
             <div className="hidden lg:block mt-3 rounded-lg border border-[#D4AF37]/30 bg-[#D4AF37]/8 px-3 py-2 text-[11px] leading-snug text-[#8A6508] dark:text-[#DFC78B]">
               {stats.isUnlocked
                 ? `Unlocked (${activeCredentialId}) — Verified QR & PDF Ready`
-                : 'Certificate Unlocks at 100% Verified Watch-Hours & Passing Final Quiz'}
+                : stats.totalChecklists > 0
+                  ? 'Unlocks after >=90% Watch-Hours, Self-Check Quizzes & Quick Checklists'
+                  : 'Certificate Unlocks at 100% Verified Watch-Hours & Passing Final Quiz'}
             </div>
           </div>
 
@@ -274,6 +303,7 @@ export const CertificateCard: React.FC<CertificateCardProps> = ({
                     type="button"
                     onClick={() => {
                       saveIssuedCertificate(certificateRecord);
+                      void publishIssuedCertificateToFirestore(certificateRecord).catch(() => {});
                       setPreviewOpen(false);
                       onOpenVerifyRoute(activeCredentialId);
                     }}

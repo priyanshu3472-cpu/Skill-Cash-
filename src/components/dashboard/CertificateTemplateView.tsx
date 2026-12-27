@@ -63,12 +63,12 @@ export const CertificateTemplateView: React.FC<CertificateTemplateViewProps> = (
 
       {/* Dynamic Course Title centered above second line */}
       <div
-        className="absolute inset-x-[18%] text-center pointer-events-none"
-        style={{ top: '47.2%' }}
+        className="absolute inset-x-[13%] text-center pointer-events-none"
+        style={{ top: '47.5%' }}
       >
         <p
           className={`font-bold text-[#162033] tracking-tight truncate ${
-            compact ? 'text-[8px] sm:text-[10px]' : 'text-xs sm:text-base md:text-lg'
+            compact ? 'text-[7px] sm:text-[9px]' : 'text-[11px] sm:text-[13.5px] md:text-[15px]'
           }`}
           style={{ fontFamily: 'var(--font-serif)' }}
         >
@@ -143,9 +143,9 @@ export const CertificateTemplateView: React.FC<CertificateTemplateViewProps> = (
       {/* Right Signature: Cursive Signature + Printed Course Instructor Name */}
       <div
         className="absolute flex flex-col items-center justify-end pointer-events-none"
-        style={{ left: '57%', width: '24%', top: '74.5%', height: '6.8%' }}
+        style={{ left: '53%', width: '32%', top: '74.5%', height: '6.8%' }}
       >
-        <svg viewBox="0 0 200 38" fill="none" className="w-[82%] h-[56%]" aria-hidden="true">
+        <svg viewBox="0 0 200 38" fill="none" className="w-[62%] h-[56%]" aria-hidden="true">
           <path
             d="M12 28 C44 4, 72 34, 104 15 C128 3, 156 30, 188 18"
             stroke="#182235"
@@ -154,8 +154,8 @@ export const CertificateTemplateView: React.FC<CertificateTemplateViewProps> = (
           />
         </svg>
         <p
-          className={`font-semibold text-[#162033] leading-tight truncate max-w-full ${
-            compact ? 'text-[5px]' : 'text-[7.5px] sm:text-[9.5px] md:text-[10.5px]'
+          className={`font-semibold text-[#162033] leading-tight text-center truncate max-w-full ${
+            compact ? 'text-[4.5px]' : 'text-[6.5px] sm:text-[8px] md:text-[8.5px]'
           }`}
           style={{ fontFamily: 'var(--font-serif)' }}
         >

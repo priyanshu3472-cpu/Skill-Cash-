@@ -1,0 +1,41 @@
+﻿Module 4: Prompt Engineering Foundations — Study Guide & Notes
+Course: AI & Content Creation (Video Creator Curriculum) Estimated Total Time: 65 minutes Format: PDF-Ready Study Guide (File → Download → PDF Document)
+---
+Module Overview
+Most creators get generic AI outputs because they give generic prompts. This module turns you into a structured prompt engineer—covering role/context/constraint anatomy, few-shot and chain-of-thought techniques, and systematic critique loops.
+---
+Chapter 4.1: Prompt Anatomy: Role, Context & Constraints (20m)
+Learning Goal: Construct structured prompts that produce reliable, tailored outputs on the first try.
+The 5-Part Prompt Blueprint
+1. Role: Assign a specific expert persona ("Act as a senior YouTube retention editor").
+2. Context: Provide background, audience, and goal ("I run a channel teaching AI workflows to solo creators").
+3. Exact Task: One clear action verb ("Draft 3 hook options and a 60-second outline").
+4. Format: Specify structure ("Return as a numbered list with bold headers").
+5. Hard Constraints: Length, tone, words to avoid ("Under 150 words, conversational tone, no buzzwords like 'game-changer' or 'unlock'").
+Practice Exercise
+Rewrite the vague prompt "write a caption" into a complete 5-part structured prompt specifying role, context, audience, length, tone, and CTA.
+---
+Chapter 4.2: Few-Shot & Chain-of-Thought Prompting (25m)
+Learning Goal: Improve output quality and reasoning by providing examples and step-by-step instructions.
+Two High-Leverage Techniques
+* Few-Shot Prompting (Show, Don't Just Tell): Give 2–3 examples of your real writing, hooks, or captions before asking for a new one. AI mirrors your rhythm, vocabulary, and sentence length far better from examples than adjectives.
+* Chain-of-Thought (Step-by-Step Reasoning): For complex tasks (strategy, script reviews, analytics), instruct the model: "First identify the target viewer's objection. Second list 3 proof points. Third draft the script based on those points."
+Practice Exercise
+Write a few-shot prompt containing 2 examples of your preferred writing style and ask the AI to generate a 3rd post matching the exact structure and voice.
+---
+Chapter 4.3: Iterative Refinement & Evaluation Checklists (20m)
+Learning Goal: Critique and improve weak AI responses systematically instead of starting over.
+The 3-Point Critique Loop
+When a draft feels flat or generic, follow up in the same thread with:
+"Critique your draft above across 3 dimensions: (1) Clarity (cut fluff/jargon), (2) Accuracy (flag any unsupported claims), and (3) Engagement (strengthen the opening hook and pacing). Then rewrite an improved version applying all 3 fixes."
+Practice Exercise
+Take one mediocre AI draft, run it through the 3-point critique prompt above, and note the specific improvements made in version 2.
+---
+Self-Check Quiz
+1. Name the 5 elements of a reliable structured prompt.
+2. Why does few-shot prompting usually outperform saying "write in a conversational tone"?
+3. What are the 3 criteria in the quick iterative critique loop?
+Quick Reference Checklist
+* Rewrote 1 vague prompt using Role, Context, Task, Format, Constraints
+* Built 1 few-shot prompt with 2 style examples
+* Ran 1 draft through the 3-point critique loop

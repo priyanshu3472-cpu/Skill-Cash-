@@ -1050,11 +1050,31 @@ Generate 3 multiple-choice questions with 4 options each, correctIndex (0-3), an
   const host = cliHostArg || "0.0.0.0";
   const httpServer = http.createServer(app);
   if (process.env.NODE_ENV !== "production") {
-    const hmrOption = process.env.DISABLE_HMR === "true" ? false : { server: httpServer };
+    const disableHmr = process.env.DISABLE_HMR === "true";
+    const hmrOption = disableHmr ? false : { server: httpServer };
     let viteMiddleware = null;
     const viteReady = import("vite").then(
       ({ createServer: createViteServer }) => createViteServer({
-        server: { middlewareMode: true, hmr: hmrOption },
+        server: {
+          middlewareMode: true,
+          hmr: hmrOption,
+          ...disableHmr ? { ws: false } : {}
+        },
+        plugins: disableHmr ? [
+          {
+            name: "disable-hmr-websocket-connect",
+            enforce: "post",
+            transform(code, id) {
+              if (id.includes("vite/dist/client/client.mjs")) {
+                return code.replace(
+                  /let wsTransport = createWebSocketModuleRunnerTransport\(\{[\s\S]*?\}\);/,
+                  "let wsTransport = { connect() {}, disconnect() {}, send() {} };"
+                );
+              }
+              return void 0;
+            }
+          }
+        ] : void 0,
         appType: "spa"
       })
     ).then((vite) => {

@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
+  BookOpen,
   Check,
   CheckCircle2,
+  CheckSquare,
   ChevronDown,
   Copy,
   Download,
@@ -16,6 +18,7 @@ import {
   RefreshCw,
   RotateCcw,
   Sparkles,
+  Square,
   Video,
   XCircle,
 } from 'lucide-react';
@@ -25,11 +28,13 @@ import { isSafeExternalHttpUrl } from '../../utils/authValidation';
 import { downloadBlobSafely, downloadResourcePdf } from '../../utils/downloadUtils';
 import {
   computeCertificateStats,
+  countChecklistStats,
   formatWatchHoursSummary,
   getCourseWorkspace,
   getQuizQuestionSet,
   gradeMilestoneQuiz,
   isModuleUnlocked,
+  resolveModuleVideoSource,
   type CourseProgressState,
   type GradedQuizQuestionResult,
   type WorkspaceResource,
@@ -51,6 +56,8 @@ interface CoursesWorkspaceViewProps {
   onSelectCourse: (courseId: string) => void;
   progressState: CourseProgressState;
   onSelectModule: (moduleId: string) => void;
+  onSelectChapter: (chapterId: string) => void;
+  onToggleChecklistItem: (moduleId: string, item: string) => void;
   onToggleBookmark: (moduleId: string) => void;
   onUpdateNote: (moduleId: string, noteText: string) => void;
   onHeartbeat: (
@@ -59,7 +66,7 @@ interface CoursesWorkspaceViewProps {
     playbackRate: number,
   ) => { seekBlocked: boolean; completedNow: boolean };
   onCompleteLessonBoost: () => void;
-  onPassQuiz: () => void;
+  onPassQuiz: (moduleId?: string) => void;
   onIssueCredential: (credentialId: string) => void;
   onOpenVerifyRoute: (credentialId: string) => void;
   onUnlockCertificateDemo: () => void;
@@ -78,6 +85,8 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
   onSelectCourse,
   progressState,
   onSelectModule,
+  onSelectChapter,
+  onToggleChecklistItem,
   onToggleBookmark,
   onUpdateNote,
   onHeartbeat,
@@ -104,12 +113,6 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
   const [lockedNotice, setLockedNotice] = useState<string | null>(null);
   const [resourceToast, setResourceToast] = useState<string | null>(null);
 
-  useEffect(() => {
-    setQuizRefreshAttempt(0);
-    setQuizAnswers({});
-    setQuizResult(null);
-  }, [selectedCourseId]);
-
   const workspace = getCourseWorkspace(selectedCourseId);
   const activeTier = getTierById(activeTierId);
 
@@ -118,9 +121,30 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
     workspace.modules.find((m) => m.durationLabel.includes('Now Playing')) ??
     workspace.modules[0];
 
+  const activeChapter =
+    activeModule.chapters?.find((c) => c.id === progressState.activeChapterId) ??
+    activeModule.chapters?.[0];
+
+  useEffect(() => {
+    setQuizRefreshAttempt(0);
+    setQuizAnswers({});
+    setQuizResult(null);
+  }, [selectedCourseId, activeModule.id]);
+
+  const resolvedVideoSource = useMemo(
+    () =>
+      resolveModuleVideoSource({
+        courseId: workspace.courseId,
+        moduleId: activeModule.id,
+        chapterId: activeChapter?.id,
+        hubResources,
+      }),
+    [workspace.courseId, activeModule.id, activeChapter?.id, hubResources],
+  );
+
   const activeQuizQuestions = useMemo(
-    () => getQuizQuestionSet(workspace, quizRefreshAttempt),
-    [workspace, quizRefreshAttempt],
+    () => getQuizQuestionSet(workspace, quizRefreshAttempt, activeModule.id),
+    [workspace, quizRefreshAttempt, activeModule.id],
   );
 
   const activeWatchRecord = progressState.moduleWatchMap[activeModule.id];
@@ -131,6 +155,9 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
           (r) =>
             r.published &&
             r.category === 'course_resource' &&
+            !r.slotKey.startsWith('module_video__') &&
+            !r.slotKey.startsWith('chapter_video__') &&
+            !r.slotKey.startsWith('course_video__') &&
             (!r.courseId || r.courseId === workspace.courseId) &&
             (!r.moduleId || r.moduleId === activeModule.id),
         )
@@ -166,12 +193,22 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
     [dynamicCourseResources, activeModule.resources, workspace.resources],
   );
 
+  const checklistStats = useMemo(
+    () => countChecklistStats(workspace, progressState.checkedChecklistItems),
+    [workspace, progressState.checkedChecklistItems],
+  );
+
   const certStats = computeCertificateStats({
     watchedMinutes: progressState.watchedMinutes,
     totalHours: workspace.totalHours,
     quizzesPassed: progressState.quizzesPassed,
     totalQuizzes: workspace.totalQuizzes,
+    checklistsCompleted: checklistStats.completedChecklists,
+    totalChecklists: checklistStats.totalChecklists,
   });
+
+  const activeModuleChecklist = activeModule.quickChecklist ?? [];
+  const checkedItemsForActiveModule = progressState.checkedChecklistItems?.[activeModule.id] ?? [];
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
 
@@ -214,7 +251,7 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
     const res = gradeMilestoneQuiz(activeQuizQuestions, quizAnswers);
     setQuizResult(res);
     if (res.passed) {
-      onPassQuiz();
+      onPassQuiz(activeModule.id);
     }
   };
 
@@ -586,7 +623,7 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
 
             <div className="rounded-xl bg-slate-50 dark:bg-[#0D1014] border border-slate-200 dark:border-[#1E232B] p-3 flex items-center justify-between">
               <span className="text-slate-700 dark:text-slate-200">
-                2. Milestone Quizzes Passed (80%+ Score)
+                2. Self-Check &amp; Milestone Quizzes Passed (80%+ Score)
               </span>
               <span
                 className={`font-semibold tabular-nums ${
@@ -596,6 +633,21 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
                 {progressState.quizzesPassed}/{workspace.totalQuizzes} Passed
               </span>
             </div>
+
+            {certStats.totalChecklists > 0 && (
+              <div className="rounded-xl bg-slate-50 dark:bg-[#0D1014] border border-slate-200 dark:border-[#1E232B] p-3 flex items-center justify-between">
+                <span className="text-slate-700 dark:text-slate-200">
+                  3. Module Quick Reference Checklists
+                </span>
+                <span
+                  className={`font-semibold tabular-nums ${
+                    certStats.isChecklistComplete ? 'text-emerald-500' : 'text-[#D4AF37]'
+                  }`}
+                >
+                  {certStats.checklistsCompleted}/{certStats.totalChecklists} Completed
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 pt-1">
@@ -653,9 +705,17 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
           <h1 className="text-[25px] xl:text-[27px] font-bold text-slate-900 dark:text-white tracking-tight leading-tight">
             {workspace.headerTitle}
           </h1>
-          <p className="mt-1 inline-flex items-center gap-1.5 text-xs font-medium text-[#9A740D] dark:text-[#D4AF37]">
-            <Award className="w-3.5 h-3.5" />
-            <span>Certificate Course &bull; Tier: {activeTier.shortName}</span>
+          <p className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-medium text-[#9A740D] dark:text-[#D4AF37]">
+            <span className="inline-flex items-center gap-1.5">
+              <Award className="w-3.5 h-3.5" />
+              <span>Certificate Instructor: {workspace.instructorName}</span>
+            </span>
+            <span className="text-slate-400">&bull;</span>
+            <span className="text-slate-600 dark:text-slate-300">
+              Drive Folder: {workspace.driveFolderLabel}
+            </span>
+            <span className="text-slate-400">&bull;</span>
+            <span>Tier: {activeTier.shortName}</span>
           </p>
         </div>
       </div>
@@ -713,7 +773,13 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
         {/* LEFT COLUMN */}
         <div className="space-y-4 min-w-0">
           <CourseVideoPlayer
-            youtubeVideoId={workspace.youtubeVideoId}
+            youtubeSource={resolvedVideoSource}
+            playlistLabel={workspace.playlistLabel}
+            activeChapterLabel={
+              activeChapter
+                ? `${activeChapter.code} ${activeChapter.title} (${activeChapter.durationLabel}) — ${activeModule.breadcrumbLabel}`
+                : activeModule.lessonTitle
+            }
             instructorName={workspace.instructorName}
             module={activeModule}
             watchRecord={activeWatchRecord}
@@ -726,6 +792,71 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
             onHeartbeat={(absPos, rate) => onHeartbeat(activeModule.id, absPos, rate)}
             onCompleteLessonBoost={onCompleteLessonBoost}
           />
+
+          {/* Clickable Module Chapters Strip (when chapters exist, e.g. 1.1..5.3) */}
+          {activeModule.chapters && activeModule.chapters.length > 0 && (
+            <section
+              aria-label="Module Chapters"
+              className="rounded-xl bg-white dark:bg-[#111419] border border-slate-200 dark:border-[#1E232B] p-3.5 space-y-2.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+                  <BookOpen className="w-3.5 h-3.5 text-[#D4AF37]" />
+                  <span>
+                    {activeModule.breadcrumbLabel} Chapters ({activeModule.chapters.length})
+                  </span>
+                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {workspace.playlistLabel}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {activeModule.chapters.map((ch) => {
+                  const isChSelected = activeChapter?.id === ch.id;
+                  return (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => onSelectChapter(ch.id)}
+                      className={`px-3 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                        isChSelected
+                          ? 'bg-[#D4AF37]/12 border-[#D4AF37]/60 text-slate-900 dark:text-[#F3DC8B]'
+                          : 'bg-slate-50 dark:bg-[#0D1014] border-slate-200 dark:border-[#1E232B] text-slate-700 dark:text-slate-300 hover:border-[#D4AF37]/35'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-[11px] font-bold text-[#9A740D] dark:text-[#D4AF37]">
+                          {ch.code}
+                        </span>
+                        <span className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                          {ch.durationLabel}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-xs font-medium leading-snug line-clamp-2">
+                        {ch.title}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {activeChapter && (
+                <div className="rounded-lg bg-slate-50 dark:bg-[#0D1014] border border-slate-200 dark:border-[#1E232B] px-3 py-2.5 text-xs space-y-1">
+                  <p className="font-semibold text-slate-900 dark:text-white">
+                    {activeChapter.code} {activeChapter.title} ({activeChapter.durationLabel})
+                  </p>
+                  <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                    <span className="font-medium text-slate-800 dark:text-slate-200">Goal:</span>{' '}
+                    {activeChapter.learningGoal}
+                  </p>
+                  <p className="text-[11px] text-[#9A740D] dark:text-[#E5C76B]">
+                    Practice: {activeChapter.practiceExercise}
+                  </p>
+                </div>
+              )}
+            </section>
+          )}
 
           {/* 4 Workspace Tabs Directly Under Video */}
           <div
@@ -913,7 +1044,7 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
           )}
         </div>
 
-        {/* RIGHT COLUMN */}
+        {/* RIGHT COLUMN — Certificate + Clickable Modules + Side-by-Side Study Materials & Checklist */}
         <div className="space-y-5 min-w-0">
           <CertificateCard
             workspace={workspace}
@@ -921,6 +1052,7 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
             tierName={activeTier.name}
             watchedMinutes={progressState.watchedMinutes}
             quizzesPassed={progressState.quizzesPassed}
+            checkedChecklistItems={progressState.checkedChecklistItems}
             issuedCredentialId={progressState.issuedCredentialId}
             onIssueCredential={onIssueCredential}
             onOpenVerifyRoute={onOpenVerifyRoute}
@@ -1000,7 +1132,11 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
                             {mod.title}
                           </p>
                           <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-500">
-                            {access.unlocked ? mod.durationLabel : access.reason}
+                            {access.unlocked
+                              ? mod.chapters?.length && !mod.durationLabel.includes('Chapter')
+                                ? `${mod.chapters.length} Chapters • ${mod.durationLabel}`
+                                : mod.durationLabel
+                              : access.reason}
                           </p>
                         </div>
 
@@ -1192,6 +1328,124 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
                 </div>
               )}
             </div>
+          </section>
+
+          {/* Side-by-Side Attached Study Materials, PDF Guides & Quick Reference Checklist */}
+          <section
+            aria-label="Side-by-Side Study Materials and Checklist"
+            className="rounded-2xl bg-white dark:bg-[#111419] border border-slate-200 dark:border-[#1E232B] p-4 sm:p-5 space-y-4 shadow-sm"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="text-[15px] font-semibold text-slate-900 dark:text-white tracking-tight">
+                  Study Materials &amp; Notes
+                </h2>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {activeModule.breadcrumbLabel} &bull; Drive: {activeModule.driveFolderLabel ?? workspace.driveFolderLabel}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('quiz')}
+                className="px-2.5 py-1 rounded-lg bg-[#D4AF37]/12 border border-[#D4AF37]/35 text-[11px] font-semibold text-[#8A6508] dark:text-[#F3DC8B] hover:bg-[#D4AF37]/20 shrink-0 cursor-pointer"
+              >
+                Self-Check Quiz
+              </button>
+            </div>
+
+            {/* Attached Module PDFs & Links */}
+            <div className="space-y-2">
+              {moduleResources.map((resItem) => {
+                const safeHref =
+                  resItem.repoUrl && isSafeExternalHttpUrl(resItem.repoUrl)
+                    ? resItem.repoUrl
+                    : null;
+                return (
+                  <div
+                    key={`side-${resItem.id}`}
+                    className="rounded-xl bg-slate-50 dark:bg-[#0D1014] border border-slate-200 dark:border-[#1E232B] px-3 py-2.5 flex items-center justify-between gap-2.5"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      {resItem.kind === 'video' ? (
+                        <Video className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+                      ) : resItem.kind === 'repo' ? (
+                        <FolderGit2 className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+                      ) : (
+                        <FileText className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
+                          {resItem.title}
+                        </p>
+                        <p className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+                          {resItem.sizeLabel}
+                        </p>
+                      </div>
+                    </div>
+
+                    {safeHref ? (
+                      <a
+                        href={safeHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1 rounded-lg border border-[#D4AF37]/40 text-[11px] font-semibold text-[#8A6508] dark:text-[#F3DC8B] hover:bg-[#D4AF37]/10 shrink-0"
+                      >
+                        Open
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={downloadingId === resItem.id}
+                        onClick={() => void handleDownloadResource(resItem)}
+                        className="px-2.5 py-1 rounded-lg bg-[#A8B8CC] hover:bg-[#B8C7DA] text-[#0B1016] text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>{downloadingId === resItem.id ? '...' : 'PDF'}</span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Interactive Quick Reference Checklist */}
+            {activeModuleChecklist.length > 0 && (
+              <div className="pt-2 border-t border-slate-200 dark:border-[#1E232B] space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold text-slate-900 dark:text-white">
+                    Quick Reference Checklist
+                  </h3>
+                  <span className="text-[11px] font-semibold text-[#9A740D] dark:text-[#E5C76B] tabular-nums">
+                    {checkedItemsForActiveModule.length}/{activeModuleChecklist.length} Done
+                  </span>
+                </div>
+
+                <div className="space-y-1.5">
+                  {activeModuleChecklist.map((item) => {
+                    const isChecked = checkedItemsForActiveModule.includes(item);
+                    return (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => onToggleChecklistItem(activeModule.id, item)}
+                        className={`w-full rounded-lg border px-2.5 py-2 text-left flex items-start gap-2 text-xs transition-colors cursor-pointer ${
+                          isChecked
+                            ? 'bg-emerald-500/8 border-emerald-500/40 text-emerald-800 dark:text-emerald-200'
+                            : 'bg-slate-50 dark:bg-[#0D1014] border-slate-200 dark:border-[#1E232B] text-slate-700 dark:text-slate-300 hover:border-[#D4AF37]/40'
+                        }`}
+                      >
+                        {isChecked ? (
+                          <CheckSquare className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                        ) : (
+                          <Square className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                        )}
+                        <span className="leading-snug">{item}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </section>
         </div>
       </div>

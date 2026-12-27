@@ -15,7 +15,8 @@ import {
   where,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { OperationType, db, handleFirestoreError } from '../lib/firebase';
+import { OperationType, auth, db, handleFirestoreError } from '../lib/firebase';
+import type { IssuedCertificateRecord } from '../utils/learningWorkspace';
 import {
   evaluateUserProgression,
   routePurchaseFunds,
@@ -1588,5 +1589,66 @@ export async function saveAdminSettings(
     await setDoc(doc(db, 'adminSettings', 'global'), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'adminSettings/global');
+  }
+}
+
+export async function publishIssuedCertificateToFirestore(
+  record: IssuedCertificateRecord,
+): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) return;
+
+  const credentialId = record.credentialId
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_\-]/g, '')
+    .slice(0, 40);
+  if (credentialId.length < 8) return;
+
+  const path = `certificates/${credentialId}`;
+  try {
+    const certRef = doc(db, 'certificates', credentialId);
+    const existingSnap = await getDoc(certRef);
+    if (existingSnap.exists()) return;
+
+    await setDoc(certRef, {
+      credentialId,
+      userId: uid,
+      studentName: (record.studentName || 'EduCash Learner').trim().slice(0, 80),
+      courseId: (record.courseId || 'ai-content').trim().slice(0, 64),
+      courseTitle: (record.courseTitle || 'EduCash Certificate Course').trim().slice(0, 140),
+      instructorName: (record.instructorName || 'EduCash Academy').trim().slice(0, 140),
+      issuedDate: (record.issuedDate || new Date().toLocaleDateString('en-US')).trim().slice(0, 40),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchPublicCertificateById(
+  credentialId: string,
+): Promise<IssuedCertificateRecord | null> {
+  const cleaned = credentialId
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_\-]/g, '');
+  if (cleaned.length < 3 || cleaned.length > 128) return null;
+
+  const path = `certificates/${cleaned}`;
+  try {
+    const snap = await getDoc(doc(db, 'certificates', cleaned));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return {
+      credentialId: String(data.credentialId ?? cleaned),
+      studentName: String(data.studentName ?? 'EduCash Learner'),
+      courseId: String(data.courseId ?? ''),
+      courseTitle: String(data.courseTitle ?? 'EduCash Certificate Course'),
+      instructorName: String(data.instructorName ?? 'EduCash Academy'),
+      issuedDate: String(data.issuedDate ?? ''),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
   }
 }

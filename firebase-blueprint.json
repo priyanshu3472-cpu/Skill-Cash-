@@ -364,6 +364,31 @@
         "updatedByUid",
         "updatedAt"
       ]
+    },
+    "IssuedCertificate": {
+      "title": "IssuedCertificate",
+      "description": "Publicly verifiable, immutable course completion certificate (no PII).",
+      "type": "object",
+      "properties": {
+        "credentialId": { "type": "string", "minLength": 8, "maxLength": 40, "pattern": "^[A-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 3, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "courseId": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "courseTitle": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "instructorName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "issuedDate": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "credentialId",
+        "userId",
+        "studentName",
+        "courseId",
+        "courseTitle",
+        "instructorName",
+        "issuedDate",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -426,6 +451,10 @@
     "/adminSettings/{settingId}": {
       "schema": { "$ref": "#/entities/AdminGlobalSettings" },
       "description": "Platform-wide configuration flags managed by Admin."
+    },
+    "/certificates/{credentialId}": {
+      "schema": { "$ref": "#/entities/IssuedCertificate" },
+      "description": "Publicly readable single-record certificate verification registry (no PII, immutable once issued)."
     }
   }
 }

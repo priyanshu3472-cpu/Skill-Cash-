@@ -4,6 +4,7 @@ import {
   COURSE_WORKSPACES,
   buildPrintableCertificateHtml,
   computeCertificateStats,
+  countChecklistStats,
   createInitialProgressMap,
   evaluateWatchHeartbeat,
   formatTimerSeconds,
@@ -13,23 +14,50 @@ import {
   getQuizQuestionSet,
   gradeMilestoneQuiz,
   isModuleUnlocked,
+  parseYouTubeSource,
+  resolveModuleVideoSource,
 } from './learningWorkspace';
 
-test('hard-wires all 5 requested YouTube Video IDs, instructors, and sequential chapters', () => {
-  assert.equal(COURSE_WORKSPACES['sales-business'].youtubeVideoId, '7Z_U2F7Z19I');
-  assert.equal(COURSE_WORKSPACES['sales-business'].instructorName, 'Vikramaditya Sharma');
+test('maps all 5 courses with exact instructors, Drive labels, playlists, and sequential chapters', () => {
+  assert.equal(COURSE_WORKSPACES['ai-content'].instructorName, 'Ishan Sharma / CodeWithHarry');
+  assert.equal(COURSE_WORKSPACES['ai-content'].headerTitle, 'AI & Content Creation (Video Creator Curriculum)');
+  assert.equal(COURSE_WORKSPACES['ai-content'].modules.length, 5);
 
-  assert.equal(COURSE_WORKSPACES['full-stack-web'].youtubeVideoId, 'u6_a0N8Z6L8');
-  assert.equal(COURSE_WORKSPACES['full-stack-web'].instructorName, 'Hitesh Choudhary');
+  const aiChapters = COURSE_WORKSPACES['ai-content'].modules.flatMap((m) => m.chapters ?? []);
+  assert.equal(aiChapters.length, 15);
+  assert.equal(aiChapters[0].code, '1.1');
+  assert.equal(aiChapters[0].title, 'AI Content Strategy & Niche Positioning');
+  assert.equal(aiChapters[0].durationLabel, '20m');
+  assert.equal(aiChapters[6].code, '3.1');
+  assert.equal(aiChapters[6].title, 'AI Image Generation Fundamentals');
+  assert.equal(aiChapters[6].durationLabel, '25m');
+  assert.equal(aiChapters[14].code, '5.3');
+  assert.equal(aiChapters[14].title, 'Building Reusable Prompt Templates & Workflows');
+  assert.equal(aiChapters[14].durationLabel, '25m');
 
-  assert.equal(COURSE_WORKSPACES['digital-marketing'].youtubeVideoId, 'mK791Uo-g5Y');
-  assert.equal(COURSE_WORKSPACES['digital-marketing'].instructorName, 'Pranay Sharma');
+  assert.equal(COURSE_WORKSPACES['digital-marketing'].instructorName, 'WsCube Tech');
+  assert.equal(
+    COURSE_WORKSPACES['digital-marketing'].youtubeUrl,
+    'https://www.youtube.com/watch?v=8OSj90r6aTA',
+  );
 
-  assert.equal(COURSE_WORKSPACES['ui-ux-figma'].youtubeVideoId, 'c9Wg6g_K8b0');
   assert.equal(COURSE_WORKSPACES['ui-ux-figma'].instructorName, 'Ansh Mehra');
+  assert.equal(COURSE_WORKSPACES['ui-ux-figma'].modules.length, 5);
 
-  assert.equal(COURSE_WORKSPACES['ai-content'].youtubeVideoId, 'm1vQ5pG6X4w');
-  assert.equal(COURSE_WORKSPACES['ai-content'].instructorName, 'Darshak Shah');
+  assert.equal(COURSE_WORKSPACES['sales-business'].instructorName, 'Raj Shamani / Dr. Vivek Bindra');
+  assert.equal(
+    COURSE_WORKSPACES['sales-business'].youtubeUrl,
+    'https://www.youtube.com/watch?v=qwnw1qfPU4Y',
+  );
+
+  assert.equal(
+    COURSE_WORKSPACES['full-stack-web'].instructorName,
+    'Chai aur Code (Hitesh Choudhary) / Apna College',
+  );
+  assert.equal(
+    COURSE_WORKSPACES['full-stack-web'].youtubeUrl,
+    'https://www.youtube.com/playlist?list=PLu0W_9lII9agq5TrH9XLIKQvv0iaF2X3w',
+  );
 
   for (const spec of Object.values(COURSE_WORKSPACES)) {
     for (let i = 0; i < spec.modules.length; i += 1) {
@@ -38,9 +66,60 @@ test('hard-wires all 5 requested YouTube Video IDs, instructors, and sequential 
       if (i > 0) {
         assert.equal(m.startSeconds, spec.modules[i - 1].endSeconds);
       }
-      assert.equal(m.resources.length >= 3, true);
+      assert.equal(m.resources.length >= 1, true);
     }
   }
+});
+
+test('parseYouTubeSource parses video URLs, playlists, short links, raw IDs, and unconfigured slots', () => {
+  assert.deepEqual(parseYouTubeSource(''), { kind: 'unconfigured' });
+  assert.deepEqual(parseYouTubeSource('[PASTE_AI_CONTENT_YOUTUBE_URL_HERE]'), {
+    kind: 'unconfigured',
+  });
+
+  const single = parseYouTubeSource('https://www.youtube.com/watch?v=8OSj90r6aTA&t=45s');
+  assert.equal(single.kind, 'video');
+  assert.equal(single.videoId, '8OSj90r6aTA');
+  assert.equal(single.startSeconds, 45);
+
+  const short = parseYouTubeSource('https://youtu.be/gV0J-pWJDVk');
+  assert.equal(short.kind, 'video');
+  assert.equal(short.videoId, 'gV0J-pWJDVk');
+
+  const playlist = parseYouTubeSource(
+    'https://www.youtube.com/playlist?list=PLu0W_9lII9agq5TrH9XLIKQvv0iaF2X3w',
+  );
+  assert.equal(playlist.kind, 'playlist');
+  assert.equal(playlist.playlistId, 'PLu0W_9lII9agq5TrH9XLIKQvv0iaF2X3w');
+});
+
+test('resolveModuleVideoSource prioritizes Admin module overrides over built-in module defaults', () => {
+  const defaultAi = resolveModuleVideoSource({
+    courseId: 'ai-content',
+    moduleId: 'ai-mod-1',
+    hubResources: [],
+  });
+  assert.equal(defaultAi, '');
+
+  const overriddenAi = resolveModuleVideoSource({
+    courseId: 'ai-content',
+    moduleId: 'ai-mod-1',
+    hubResources: [
+      {
+        category: 'course_resource',
+        courseId: 'ai-content',
+        moduleId: 'ai-mod-1',
+        slotKey: 'module_video__ai-content__ai-mod-1',
+        kind: 'video',
+        url: 'https://www.youtube.com/playlist?list=PLu0W_9lII9agq5TrH9XLIKQvv0iaF2X3w',
+        published: true,
+      },
+    ],
+  });
+  assert.equal(
+    overriddenAi,
+    'https://www.youtube.com/playlist?list=PLu0W_9lII9agq5TrH9XLIKQvv0iaF2X3w',
+  );
 });
 
 test('anti-cheat watch guard credits genuine watch time and blocks seek-ahead jumps', () => {
@@ -53,20 +132,18 @@ test('anti-cheat watch guard credits genuine watch time and blocks seek-ahead ju
     completed: false,
   };
 
-  // Legitimate 10s watch in 10s wall-clock time
   const legit = evaluateWatchHeartbeat({
     prev: initialRecord,
     currentPositionSeconds: 1710,
     nowWallMs: 110_000,
     chapterStartSeconds: 1620,
-    chapterEndSeconds: 2620, // 1000s chapter
+    chapterEndSeconds: 2620,
     playbackRate: 1,
   });
   assert.equal(legit.seekBlocked, false);
   assert.equal(legit.creditedSeconds, 10);
   assert.equal(legit.next.totalSecondsWatched, 110);
 
-  // Cheat attempt: jumped +400s ahead in only 2s wall-clock time
   const cheatJump = evaluateWatchHeartbeat({
     prev: legit.next,
     currentPositionSeconds: 2110,
@@ -109,7 +186,7 @@ test('formats watch hours, player timer, and credential IDs cleanly', () => {
   assert.equal(generateCredentialId('FSWD', 4821), 'EC-FSWD-2026-4821');
 });
 
-test('computes certificate unlock strictly at >=90% watched and all quizzes passed', () => {
+test('computes certificate unlock strictly with watch hours, quizzes, and checklists', () => {
   const inProgress = computeCertificateStats({
     watchedMinutes: 1104,
     totalHours: 40,
@@ -120,20 +197,33 @@ test('computes certificate unlock strictly at >=90% watched and all quizzes pass
   assert.equal(inProgress.percentWatched, 46);
   assert.equal(inProgress.isUnlocked, false);
 
-  const watchedOnly = computeCertificateStats({
-    watchedMinutes: 2400,
-    totalHours: 40,
-    quizzesPassed: 2,
-    totalQuizzes: 3,
+  const missingChecklist = computeCertificateStats({
+    watchedMinutes: 420,
+    totalHours: 7,
+    quizzesPassed: 5,
+    totalQuizzes: 5,
+    checklistsCompleted: 4,
+    totalChecklists: 5,
   });
-  assert.equal(watchedOnly.percentWatched, 100);
-  assert.equal(watchedOnly.isUnlocked, false);
+  assert.equal(missingChecklist.isChecklistComplete, false);
+  assert.equal(missingChecklist.isUnlocked, false);
+
+  const aiSpec = getCourseWorkspace('ai-content');
+  const fullChecks: Record<string, string[]> = {};
+  for (const mod of aiSpec.modules) {
+    fullChecks[mod.id] = [...(mod.quickChecklist ?? [])];
+  }
+  const checklistCounts = countChecklistStats(aiSpec, fullChecks);
+  assert.equal(checklistCounts.completedChecklists, 5);
+  assert.equal(checklistCounts.totalChecklists, 5);
 
   const fullyUnlocked = computeCertificateStats({
-    watchedMinutes: 2400,
-    totalHours: 40,
-    quizzesPassed: 3,
-    totalQuizzes: 3,
+    watchedMinutes: 420,
+    totalHours: 7,
+    quizzesPassed: 5,
+    totalQuizzes: 5,
+    checklistsCompleted: checklistCounts.completedChecklists,
+    totalChecklists: checklistCounts.totalChecklists,
   });
   assert.equal(fullyUnlocked.percentWatched, 100);
   assert.equal(fullyUnlocked.isUnlocked, true);
@@ -181,7 +271,6 @@ test('grades milestone quiz with strict 80% passing score, explanations, and ref
   const refreshed = getQuizQuestionSet(spec, 1);
   assert.equal(refreshed.length, 5);
   assert.notEqual(refreshed.map((q) => q.id).join(','), defaultQuestions.map((q) => q.id).join(','));
-  // Every shuffled question must still point to a valid non-empty correct option
   for (const rq of refreshed) {
     assert.ok(rq.options[rq.correctIndex]);
     assert.ok(rq.explanation.length > 0);
@@ -196,12 +285,12 @@ test('builds printable certificate HTML safely escaping inputs without Accredite
     learnerName: 'Rahul <Sharma>',
     courseTitle: 'Full Stack Web Development',
     tierName: 'Standard Tier',
-    instructorName: 'Hitesh Choudhary',
+    instructorName: 'Chai aur Code (Hitesh Choudhary) / Apna College',
     issuedDate: '2026-12-26',
     certificateId: 'EC-FSWD-2026-0001',
   });
   assert.equal(html.includes('Rahul &lt;Sharma&gt;'), true);
   assert.equal(html.includes('EC-FSWD-2026-0001'), true);
-  assert.equal(html.includes('Hitesh Choudhary'), true);
+  assert.equal(html.includes('Chai aur Code (Hitesh Choudhary) / Apna College'), true);
   assert.equal(html.includes('Accredited Hours'), false);
 });

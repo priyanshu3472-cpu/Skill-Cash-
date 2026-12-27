@@ -367,6 +367,28 @@ service cloud.firestore {
       && data.updatedAt is timestamp;
     }
 
+    function isValidIssuedCertificate(data, credentialId) {
+      return data.keys().hasAll([
+        'credentialId', 'userId', 'studentName', 'courseId',
+        'courseTitle', 'instructorName', 'issuedDate', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'credentialId', 'userId', 'studentName', 'courseId',
+        'courseTitle', 'instructorName', 'issuedDate', 'createdAt'
+      ])
+      && data.credentialId == credentialId
+      && isValidId(data.credentialId)
+      && data.credentialId.size() >= 8 && data.credentialId.size() <= 40
+      && data.credentialId.matches('^[A-Z0-9_\\-]+$')
+      && isValidId(data.userId)
+      && data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 80
+      && data.courseId is string && data.courseId.size() >= 2 && data.courseId.size() <= 64
+      && data.courseTitle is string && data.courseTitle.size() >= 2 && data.courseTitle.size() <= 140
+      && data.instructorName is string && data.instructorName.size() >= 2 && data.instructorName.size() <= 140
+      && data.issuedDate is string && data.issuedDate.size() >= 4 && data.issuedDate.size() <= 40
+      && data.createdAt is timestamp;
+    }
+
     // =========================================================================
     // COLLECTIONS
     // =========================================================================
@@ -679,6 +701,18 @@ service cloud.firestore {
         && isValidAdminGlobalSettings(incoming())
         && incoming().updatedByUid == request.auth.uid
         && incoming().updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    match /certificates/{credentialId} {
+      allow get: if isValidId(credentialId);
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(credentialId)
+        && isValidIssuedCertificate(incoming(), credentialId)
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
       allow delete: if isAdmin();
     }
 

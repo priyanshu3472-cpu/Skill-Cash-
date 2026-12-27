@@ -141,3 +141,19 @@ test('OTP/SMS gateway code is completely removed while 10-digit phone and full n
   assert.match(rulesContent, /'moduleId',\s*'moduleTitle'/);
   assert.match(rulesContent, /'video'/);
 });
+
+test('Public certificate registry permits single-ID verification while preventing scraping and tampering', () => {
+  assert.match(rulesContent, /match\s*\/certificates\/\{credentialId\}/);
+  assert.match(
+    rulesContent,
+    /match\s*\/certificates\/\{credentialId\}[\s\S]*allow get:\s*if isValidId\(credentialId\);/,
+  );
+  assert.match(
+    rulesContent,
+    /match\s*\/certificates\/\{credentialId\}[\s\S]*allow list:\s*if isAdmin\(\);/,
+  );
+  assert.match(
+    rulesContent,
+    /match\s*\/certificates\/\{credentialId\}[\s\S]*incoming\(\)\.userId == request\.auth\.uid[\s\S]*allow update:\s*if false;/,
+  );
+});

@@ -1,0 +1,65 @@
+﻿Module 2: Video Editing Workflows — Study Guide & Notes
+Course: AI & Content Creation (Video Creator Curriculum) Estimated Total Time: 95 minutes Format: PDF-Ready Study Guide (File → Download → PDF Document)
+---
+Module Overview
+This module takes you from raw camera footage to a polished, platform-ready export. You will learn how to assemble timelines for maximum viewer retention, automate captions and audio cleanup with AI, and apply consistent color grading and export settings for both vertical (9:16) and horizontal (16:9) channels.
+---
+Chapter 2.1: Timeline Assembly & Rough Cut Pacing (30m)
+Learning Goal: Organize raw footage and cut dead air to maintain viewer retention.
+Step-by-Step Rough Cut Workflow
+1. Organize Media First: Create bins/folders for A-Roll, B-Roll, Audio/Music, Graphics, and Exports.
+2. Sync & Label: Align external mic audio with camera footage and color-label your best takes.
+3. Cut Dead Air & Fillers: Remove "ums," "ahs," false starts, and pauses longer than 0.5 seconds (use AI silence-removal tools where available, then manually refine).
+4. Tighten the First 3–5 Seconds: Cut straight into the hook—zero slow intros or logos before the value starts.
+Practice Exercise
+Create a 30-second rough cut removing all pauses longer than 0.5 seconds. Write down your exact opening retention hook timestamp and visual.
+---
+Chapter 2.2: AI Captions, Audio Cleanup & B-Roll (35m)
+Learning Goal: Enhance clarity and visual rhythm using automated captions, voice cleanup, and contextual B-roll.
+Audio Hierarchy & Cleanup
+* Target Levels: Voice track around -6 dB to -12 dB peaks; background music ducked to -20 dB to -28 dB so dialogue always cuts through.
+* Noise Reduction: Apply AI voice isolation/denoise gently—avoid robotic artifacts.
+* Sound Effects (SFX): Subtle whooshes, pops, or clicks on text appearances and scene cuts.
+Visual Rhythm & Captions
+* 3–5 Second Rule: Introduce a visual change every 3–5 seconds (B-roll, slight punch-in zoom, on-screen graphic, or angle change).
+* Dynamic Captions: Auto-transcribe, proofread every line for accuracy, keep 2–4 words visible at a time for vertical video, and highlight emphasis keywords in your brand accent color.
+Practice Exercise
+Apply AI noise reduction to a voice track, duck background music beneath it, and generate dynamic captions with at least 3 highlighted emphasis keywords.
+---
+Chapter 2.3: Transitions, Color Grading & Export Settings (30m)
+Learning Goal: Polish videos with subtle motion, consistent color, and platform-ready export specs.
+Clean Edits & Basic Color Grade
+* J-Cuts & L-Cuts: Let audio from the next clip start slightly before the video cuts (J-cut) for smoother storytelling.
+* Color Basics: Match exposure first, balance white balance, add light contrast and subtle saturation so skin tones look natural across all clips.
+* Avoid Over-Editing: Stick mostly to clean cuts; use zoom/slide transitions sparingly to emphasize key beats.
+Platform-Ready Export Specs
+
+
+Setting
+	Short-Form (Reels/Shorts/TikTok)
+	Long-Form (YouTube)
+	Aspect Ratio
+	9:16 (1080 × 1920)
+	16:9 (1920 × 1080 or 3840 × 2160)
+	Frame Rate
+	30 fps (or match source)
+	24 / 30 fps (or match source)
+	Codec / Container
+	H.264 / MP4
+	H.264 / MP4
+	Audio Loudness
+	-14 LUFS
+	-14 LUFS
+	Practice Exercise
+Export one final 30–60s video in both 16:9 and 9:16 aspect ratios with balanced audio targeting -14 LUFS.
+---
+Self-Check Quiz
+1. What is the maximum pause length you should generally leave in a tight short-form rough cut?
+2. What is the difference between a J-cut and a hard cut?
+3. What loudness target (in LUFS) is standard for YouTube and short-form social video?
+Quick Reference Checklist
+* Footage organized into labeled bins
+* All filler words and >0.5s pauses removed
+* Noise reduction applied and music ducked under voice
+* Dynamic captions proofread with keyword highlights
+* Exported in 9:16 and/or 16:9 at -14 LUFS

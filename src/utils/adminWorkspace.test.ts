@@ -110,7 +110,7 @@ test('mapPayoutDecisionToStatus and computeAdminDashboardKpis return determinist
   assert.equal(kpis.pendingPayoutTotalInr, 42500);
   assert.equal(kpis.pendingPayoutCount, 1);
   assert.equal(kpis.settledPayoutTotalInr, 12000);
-  assert.equal(kpis.activeCoursesCount, 2);
+  assert.equal(kpis.activeCoursesCount, 4);
   assert.equal(kpis.activeCampaignsCount, 2);
 
   const rows = buildLearnerProgressRows(users, courses);

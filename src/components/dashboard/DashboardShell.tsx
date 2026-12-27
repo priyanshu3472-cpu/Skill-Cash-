@@ -127,7 +127,7 @@ interface DashboardShellProps {
     courseId?: string;
     title: string;
     description?: string;
-    kind: 'pdf' | 'banner' | 'swipe' | 'link';
+    kind: 'pdf' | 'banner' | 'swipe' | 'link' | 'video';
     filename?: string;
     url?: string;
     sections?: string[];
@@ -178,6 +178,12 @@ function loadSavedProgressMap(): Record<string, CourseProgressState> {
         personalNotes: saved.personalNotes
           ? { ...baseState.personalNotes, ...saved.personalNotes }
           : baseState.personalNotes,
+        checkedChecklistItems: saved.checkedChecklistItems
+          ? { ...(baseState.checkedChecklistItems ?? {}), ...saved.checkedChecklistItems }
+          : baseState.checkedChecklistItems ?? {},
+        passedModuleQuizzes: Array.isArray(saved.passedModuleQuizzes)
+          ? saved.passedModuleQuizzes
+          : baseState.passedModuleQuizzes ?? [],
         moduleWatchMap: mergedWatchMap,
       };
     }
@@ -868,7 +874,33 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
               onSelectCourse={setSelectedCourseId}
               progressState={activeProgress}
               onSelectModule={(modId) =>
-                updateActiveProgress((curr) => ({ ...curr, activeModuleId: modId }))
+                updateActiveProgress((curr) => {
+                  const mod = activeWorkspace.modules.find((m) => m.id === modId);
+                  return {
+                    ...curr,
+                    activeModuleId: modId,
+                    activeChapterId: mod?.chapters?.[0]?.id,
+                  };
+                })
+              }
+              onSelectChapter={(chapterId) =>
+                updateActiveProgress((curr) => ({ ...curr, activeChapterId: chapterId }))
+              }
+              onToggleChecklistItem={(moduleId, item) =>
+                updateActiveProgress((curr) => {
+                  const prevMap = curr.checkedChecklistItems ?? {};
+                  const prevList = prevMap[moduleId] ?? [];
+                  const nextList = prevList.includes(item)
+                    ? prevList.filter((i) => i !== item)
+                    : [...prevList, item];
+                  return {
+                    ...curr,
+                    checkedChecklistItems: {
+                      ...prevMap,
+                      [moduleId]: nextList,
+                    },
+                  };
+                })
               }
               onToggleBookmark={(modId) =>
                 updateActiveProgress((curr) => ({
@@ -955,11 +987,22 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
                   };
                 });
               }}
-              onPassQuiz={() =>
-                updateActiveProgress((curr) => ({
-                  ...curr,
-                  quizzesPassed: Math.min(activeWorkspace.totalQuizzes, curr.quizzesPassed + 1),
-                }))
+              onPassQuiz={(moduleId) =>
+                updateActiveProgress((curr) => {
+                  const prevPassed = curr.passedModuleQuizzes ?? [];
+                  const nextPassed =
+                    moduleId && !prevPassed.includes(moduleId)
+                      ? [...prevPassed, moduleId]
+                      : prevPassed;
+                  const nextCount = moduleId
+                    ? Math.max(curr.quizzesPassed, nextPassed.length)
+                    : Math.min(activeWorkspace.totalQuizzes, curr.quizzesPassed + 1);
+                  return {
+                    ...curr,
+                    passedModuleQuizzes: nextPassed,
+                    quizzesPassed: Math.min(activeWorkspace.totalQuizzes, nextCount),
+                  };
+                })
               }
               onIssueCredential={(credentialId) =>
                 updateActiveProgress((curr) => ({
@@ -969,12 +1012,24 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
               }
               onOpenVerifyRoute={onOpenVerifyRoute}
               onUnlockCertificateDemo={() =>
-                updateActiveProgress((curr) => ({
-                  ...curr,
-                  watchedMinutes: activeWorkspace.totalHours * 60,
-                  courseProgressPercent: 100,
-                  quizzesPassed: activeWorkspace.totalQuizzes,
-                }))
+                updateActiveProgress((curr) => {
+                  const allChecklists: Record<string, string[]> = {
+                    ...(curr.checkedChecklistItems ?? {}),
+                  };
+                  for (const m of activeWorkspace.modules) {
+                    if (m.quickChecklist && m.quickChecklist.length > 0) {
+                      allChecklists[m.id] = [...m.quickChecklist];
+                    }
+                  }
+                  return {
+                    ...curr,
+                    watchedMinutes: activeWorkspace.totalHours * 60,
+                    courseProgressPercent: 100,
+                    quizzesPassed: activeWorkspace.totalQuizzes,
+                    passedModuleQuizzes: activeWorkspace.modules.map((m) => m.id),
+                    checkedChecklistItems: allChecklists,
+                  };
+                })
               }
               hubResources={resources}
             />

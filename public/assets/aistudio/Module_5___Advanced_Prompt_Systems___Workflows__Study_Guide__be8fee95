@@ -1,0 +1,43 @@
+﻿Module 5: Advanced Prompt Systems & Workflows — Study Guide & Notes
+Course: AI & Content Creation (Video Creator Curriculum) Estimated Total Time: 70 minutes Format: PDF-Ready Study Guide (File → Download → PDF Document)
+---
+Module Overview
+In the final module, you will stop rewriting prompts from scratch. You will design standing system instructions for your brand voice, ground AI outputs in verified facts to prevent hallucinations, and assemble a reusable library of parameterized prompt templates.
+---
+Chapter 5.1: System Instructions & Output Formatting (20m)
+Learning Goal: Control AI behavior consistently across tasks using system instructions and structured formats.
+Standing System Instructions
+Save a reusable block that defines your permanent rules:
+* Brand Voice: Short sentences, direct coaching tone, practical examples.
+* Formatting Preferences: Always return scannable Markdown tables, checklists, or JSON when comparing options or planning shoots.
+* Banned Phrases: Exclude clichés, excessive exclamation marks, and generic fluff.
+Practice Exercise
+Draft a reusable system instruction for your creator brand voice and ask AI to output a weekly filming plan as a 3-column Markdown table (Day | Video Topic | Key Visual).
+---
+Chapter 5.2: Grounding, Fact-Checking & Hallucination Control (25m)
+Learning Goal: Prevent inaccurate claims by grounding prompts in verified source text and explicit constraints.
+Anti-Hallucination Prompt Rules
+1. Paste Source Text Directly: Do not ask AI to recall niche stats or recent product specs from memory.
+2. Strict Citation Constraint: "Use ONLY facts explicitly stated in the source text below. If a detail is missing, write 'Not specified in source' instead of guessing."
+3. Verify Before Publishing: Always double-check numbers, dates, pricing, and technical instructions against the original source before recording.
+Practice Exercise
+Paste a short article snippet into an AI chat and prompt it to extract 5 key claims using only facts from the text, flagging anything not mentioned as uncertain.
+---
+Chapter 5.3: Building Reusable Prompt Templates & Workflows (25m)
+Learning Goal: Standardize high-performing prompts into a personal library for faster daily execution.
+Parameterized Template Structure
+Use [BRACKETED VARIABLES] so any team member (or future you) can reuse a proven prompt in seconds:
+* Research Template: Topic: [TOPIC] | Audience: [AUDIENCE] | Goal: [GOAL]
+* Scripting Template: Hook Style: [MISTAKE/OUTCOME/QUESTION] | Length: [30s/60s/8m] | Core Point: [POINT]
+* Repurposing Template: Source Script: [PASTE] | Target Platforms: [LINKEDIN/IG/X]
+Practice Exercise
+Save 3 parameterized templates using [bracketed variables] organized by stage (Research, Scripting, Repurposing) into your personal prompt library.
+---
+Self-Check Quiz
+1. What is the advantage of setting standing system instructions instead of pasting rules into every chat?
+2. Which single sentence best prevents AI from fabricating missing facts?
+3. How do bracketed variables turn a one-off prompt into a scalable workflow?
+Quick Reference Checklist
+* Drafted reusable brand-voice system instruction
+* Tested grounded summarization with strict "only given facts" rule
+* Saved 3 parameterized templates for weekly content production
