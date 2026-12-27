@@ -780,7 +780,11 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
                 ? `${activeChapter.code} ${activeChapter.title} (${activeChapter.durationLabel}) — ${activeModule.breadcrumbLabel}`
                 : activeModule.lessonTitle
             }
-            instructorName={workspace.instructorName}
+            instructorName={
+              activeChapter?.instructorName ||
+              activeModule.instructorName ||
+              workspace.instructorName
+            }
             module={activeModule}
             watchRecord={activeWatchRecord}
             courseProgressPercent={progressState.courseProgressPercent}

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   COURSE_WORKSPACES,
   buildPrintableCertificateHtml,
+  buildYouTubeEmbedUrl,
   computeCertificateStats,
   countChecklistStats,
   createInitialProgressMap,
@@ -18,7 +19,7 @@ import {
   resolveModuleVideoSource,
 } from './learningWorkspace';
 
-test('maps all 5 courses with exact instructors, Drive labels, playlists, and sequential chapters', () => {
+test('maps all 5 courses with exact instructors, Drive labels, playlists, youtubeIds, and sequential chapters', () => {
   assert.equal(COURSE_WORKSPACES['ai-content'].instructorName, 'Ishan Sharma / CodeWithHarry');
   assert.equal(COURSE_WORKSPACES['ai-content'].headerTitle, 'AI & Content Creation (Video Creator Curriculum)');
   assert.equal(COURSE_WORKSPACES['ai-content'].modules.length, 5);
@@ -59,6 +60,14 @@ test('maps all 5 courses with exact instructors, Drive labels, playlists, and se
     'https://www.youtube.com/playlist?list=PLu0W_9lII9agq5TrH9XLIKQvv0iaF2X3w',
   );
 
+  // Verify CodeHelp by Babbar Module 2 & Coder Army Module 3 instructors & youtubeIds match accurately
+  const fsMod2 = COURSE_WORKSPACES['full-stack-web'].modules.find((m) => m.id === 'fs-mod-2');
+  assert.equal(fsMod2?.instructorName, 'CodeHelp (Love Babbar)');
+  assert.equal(fsMod2?.youtubeId, 'Vi9bxu-M-ag');
+  const fsMod3 = COURSE_WORKSPACES['full-stack-web'].modules.find((m) => m.id === 'fs-mod-3');
+  assert.equal(fsMod3?.instructorName, 'Coder Army (Rohit Negi)');
+  assert.equal(fsMod3?.youtubeId, '1pcikNlDB-4');
+
   for (const spec of Object.values(COURSE_WORKSPACES)) {
     for (let i = 0; i < spec.modules.length; i += 1) {
       const m = spec.modules[i];
@@ -67,11 +76,16 @@ test('maps all 5 courses with exact instructors, Drive labels, playlists, and se
         assert.equal(m.startSeconds, spec.modules[i - 1].endSeconds);
       }
       assert.equal(m.resources.length >= 1, true);
+      assert.match(m.youtubeId ?? '', /^[A-Za-z0-9_-]{11}$/, `Module ${m.id} must have a valid 11-char youtubeId`);
+      assert.ok((m.instructorName ?? '').trim().length > 0, `Module ${m.id} must have instructorName`);
+      for (const ch of m.chapters ?? []) {
+        assert.match(ch.youtubeId ?? '', /^[A-Za-z0-9_-]{11}$/, `Chapter ${ch.id} must have a valid 11-char youtubeId`);
+      }
     }
   }
 });
 
-test('parseYouTubeSource parses video URLs, playlists, short links, raw IDs, and unconfigured slots', () => {
+test('parseYouTubeSource and buildYouTubeEmbedUrl generate valid embed URLs cleanly', () => {
   assert.deepEqual(parseYouTubeSource(''), { kind: 'unconfigured' });
   assert.deepEqual(parseYouTubeSource('[PASTE_AI_CONTENT_YOUTUBE_URL_HERE]'), {
     kind: 'unconfigured',
@@ -81,25 +95,37 @@ test('parseYouTubeSource parses video URLs, playlists, short links, raw IDs, and
   assert.equal(single.kind, 'video');
   assert.equal(single.videoId, '8OSj90r6aTA');
   assert.equal(single.startSeconds, 45);
+  assert.equal(
+    buildYouTubeEmbedUrl(single),
+    'https://www.youtube.com/embed/8OSj90r6aTA?rel=0&modestbranding=1&playsinline=1&enablejsapi=1&start=45',
+  );
 
   const short = parseYouTubeSource('https://youtu.be/gV0J-pWJDVk');
   assert.equal(short.kind, 'video');
   assert.equal(short.videoId, 'gV0J-pWJDVk');
+  assert.equal(
+    buildYouTubeEmbedUrl(short),
+    'https://www.youtube.com/embed/gV0J-pWJDVk?rel=0&modestbranding=1&playsinline=1&enablejsapi=1',
+  );
 
   const playlist = parseYouTubeSource(
     'https://www.youtube.com/playlist?list=PLu0W_9lII9agq5TrH9XLIKQvv0iaF2X3w',
   );
   assert.equal(playlist.kind, 'playlist');
   assert.equal(playlist.playlistId, 'PLu0W_9lII9agq5TrH9XLIKQvv0iaF2X3w');
+  assert.equal(
+    buildYouTubeEmbedUrl(playlist),
+    'https://www.youtube.com/embed/videoseries?list=PLu0W_9lII9agq5TrH9XLIKQvv0iaF2X3w&rel=0&modestbranding=1&playsinline=1&enablejsapi=1',
+  );
 });
 
-test('resolveModuleVideoSource prioritizes Admin module overrides over built-in module defaults', () => {
+test('resolveModuleVideoSource prioritizes Admin module overrides over built-in module youtubeId defaults', () => {
   const defaultAi = resolveModuleVideoSource({
     courseId: 'ai-content',
     moduleId: 'ai-mod-1',
     hubResources: [],
   });
-  assert.equal(defaultAi, '');
+  assert.equal(defaultAi, 'https://www.youtube.com/watch?v=jhKvoUfMPgc');
 
   const overriddenAi = resolveModuleVideoSource({
     courseId: 'ai-content',

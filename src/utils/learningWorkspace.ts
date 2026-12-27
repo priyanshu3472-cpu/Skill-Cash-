@@ -27,7 +27,9 @@ export interface WorkspaceChapter {
   learningGoal: string;
   summary: string;
   practiceExercise: string;
+  youtubeId?: string;
   youtubeUrl?: string;
+  instructorName?: string;
 }
 
 export interface WorkspaceModule {
@@ -45,7 +47,9 @@ export interface WorkspaceModule {
   initialElapsedSeconds: number;
   requiredTierId: TierId;
   prerequisiteLocked?: boolean;
+  youtubeId?: string;
   youtubeUrl?: string;
+  instructorName?: string;
   driveFolderLabel?: string;
   chapters?: WorkspaceChapter[];
   quickChecklist?: string[];
@@ -234,6 +238,17 @@ export function parseYouTubeSource(rawInput?: string | null): ParsedYouTubeSourc
   return { kind: 'unconfigured' };
 }
 
+export function buildYouTubeEmbedUrl(parsed: ParsedYouTubeSource): string | null {
+  if (parsed.kind === 'video' && parsed.videoId) {
+    const startParam = parsed.startSeconds ? `&start=${parsed.startSeconds}` : '';
+    return `https://www.youtube.com/embed/${parsed.videoId}?rel=0&modestbranding=1&playsinline=1&enablejsapi=1${startParam}`;
+  }
+  if (parsed.kind === 'playlist' && parsed.playlistId) {
+    return `https://www.youtube.com/embed/videoseries?list=${encodeURIComponent(parsed.playlistId)}&rel=0&modestbranding=1&playsinline=1&enablejsapi=1`;
+  }
+  return null;
+}
+
 export function resolveModuleVideoSource(params: {
   courseId: string;
   moduleId: string;
@@ -282,7 +297,9 @@ export function resolveModuleVideoSource(params: {
   );
   if (courseOverride?.url) return courseOverride.url.trim();
 
+  if (chapter?.youtubeId) return `https://www.youtube.com/watch?v=${chapter.youtubeId}`;
   if (chapter?.youtubeUrl) return chapter.youtubeUrl;
+  if (mod?.youtubeId) return `https://www.youtube.com/watch?v=${mod.youtubeId}`;
   if (mod?.youtubeUrl) return mod.youtubeUrl;
   if (spec.youtubeUrl) return spec.youtubeUrl;
   return spec.youtubeVideoId || '';
@@ -670,8 +687,8 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
     courseId: 'ai-content',
     shortTitle: 'AI & Content Creation',
     headerTitle: 'AI & Content Creation (Video Creator Curriculum)',
-    youtubeVideoId: '',
-    youtubeUrl: '',
+    youtubeVideoId: 'jhKvoUfMPgc',
+    youtubeUrl: 'https://www.youtube.com/watch?v=jhKvoUfMPgc',
     playlistLabel: 'AI Tools & Content Creation Playlist',
     driveFolderLabel: 'AI & Content Creation',
     instructorName: 'Ishan Sharma / CodeWithHarry',
@@ -699,7 +716,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
         lessonDurationSeconds: 4200,
         initialElapsedSeconds: 300,
         requiredTierId: 'startup',
-        youtubeUrl: '',
+        youtubeId: 'jhKvoUfMPgc',
+        youtubeUrl: 'https://www.youtube.com/watch?v=jhKvoUfMPgc',
+        instructorName: 'Ishan Sharma',
         driveFolderLabel: 'AI & Content Creation',
         chapters: [
           {
@@ -713,6 +732,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
               'Map audience pain points, repeatable content formats, and a 30-day idea bank before generating drafts.',
             practiceExercise:
               'List 3 content pillars for your niche and write 1 AI prompt to generate 10 post ideas per pillar.',
+            youtubeId: 'jhKvoUfMPgc',
+            youtubeUrl: 'https://www.youtube.com/watch?v=jhKvoUfMPgc',
+            instructorName: 'Ishan Sharma',
           },
           {
             id: 'ai-ch-1-2',
@@ -726,6 +748,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
               'Use hook-body-CTA templates, tone controls, and audience framing to turn rough ideas into ready-to-record scripts.',
             practiceExercise:
               'Take one post idea from 1.1 and generate 3 distinct hooks plus a 60-second script with a clear CTA.',
+            youtubeId: 'jhKvoUfMPgc',
+            youtubeUrl: 'https://www.youtube.com/watch?v=jhKvoUfMPgc',
+            instructorName: 'Ishan Sharma',
           },
           {
             id: 'ai-ch-1-3',
@@ -738,6 +763,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
               'Build a repeatable pipeline: core script -> newsletter/blog -> carousel -> short clips -> captions.',
             practiceExercise:
               'Turn your 60-second script into a 5-slide carousel outline and 3 tweet-length takeaways.',
+            youtubeId: 'jhKvoUfMPgc',
+            youtubeUrl: 'https://www.youtube.com/watch?v=jhKvoUfMPgc',
+            instructorName: 'Ishan Sharma',
           },
         ],
         quickChecklist: [
@@ -852,7 +880,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
         lessonDurationSeconds: 5700,
         initialElapsedSeconds: 0,
         requiredTierId: 'startup',
-        youtubeUrl: '',
+        youtubeId: 'FGSx2D_kigk',
+        youtubeUrl: 'https://www.youtube.com/watch?v=FGSx2D_kigk',
+        instructorName: 'CodeWithHarry',
         driveFolderLabel: 'AI & Content Creation',
         chapters: [
           {
@@ -866,6 +896,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
               'Import, label, and sync clips; trim filler words and tighten pacing so the first 3–5 seconds hook immediately.',
             practiceExercise:
               'Create a 30-second rough cut removing all pauses longer than 0.5 seconds and note your retention hook.',
+            youtubeId: 'FGSx2D_kigk',
+            youtubeUrl: 'https://www.youtube.com/watch?v=FGSx2D_kigk',
+            instructorName: 'CodeWithHarry',
           },
           {
             id: 'ai-ch-2-2',
@@ -879,6 +912,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
               'Remove background noise, balance voice/music levels, generate styled captions, and layer relevant visuals every 3–5 seconds.',
             practiceExercise:
               'Apply noise reduction to a voice track and add dynamic captions with emphasis keywords.',
+            youtubeId: 'FGSx2D_kigk',
+            youtubeUrl: 'https://www.youtube.com/watch?v=FGSx2D_kigk',
+            instructorName: 'CodeWithHarry',
           },
           {
             id: 'ai-ch-2-3',
@@ -892,6 +928,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
               'Apply clean cuts/J-cuts, basic exposure/contrast grading, and export in 1080p/4K at proper aspect ratio (9:16 or 16:9).',
             practiceExercise:
               'Export a final 30–60s clip in both 16:9 and 9:16 formats with balanced audio (-14 LUFS target).',
+            youtubeId: 'FGSx2D_kigk',
+            youtubeUrl: 'https://www.youtube.com/watch?v=FGSx2D_kigk',
+            instructorName: 'CodeWithHarry',
           },
         ],
         quickChecklist: [
@@ -990,7 +1029,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
         lessonDurationSeconds: 5100,
         initialElapsedSeconds: 0,
         requiredTierId: 'startup',
-        youtubeUrl: '',
+        youtubeId: 'CLn76c8ESq4',
+        youtubeUrl: 'https://www.youtube.com/watch?v=CLn76c8ESq4',
+        instructorName: 'CodeWithHarry',
         driveFolderLabel: 'AI & Content Creation',
         chapters: [
           {
@@ -1005,6 +1046,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
               'Structure prompts around subject, setting, camera angle, lighting, color palette, and aspect ratio.',
             practiceExercise:
               'Generate 2 variations of the exact same scene by changing only the lighting and camera angle terms.',
+            youtubeId: 'CLn76c8ESq4',
+            youtubeUrl: 'https://www.youtube.com/watch?v=CLn76c8ESq4',
+            instructorName: 'CodeWithHarry',
           },
           {
             id: 'ai-ch-3-2',
@@ -1018,6 +1062,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
               'Use masking, generative fill/inpainting, object removal, and upscaling to produce crisp, distraction-free visuals.',
             practiceExercise:
               'Take a raw photo, remove one distracting object, replace the background, and upscale to HD.',
+            youtubeId: 'CLn76c8ESq4',
+            youtubeUrl: 'https://www.youtube.com/watch?v=CLn76c8ESq4',
+            instructorName: 'CodeWithHarry',
           },
           {
             id: 'ai-ch-3-3',
@@ -1031,6 +1078,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
               'Combine clean subject cutouts, bold readable typography (3–4 words max), and a consistent 2–3 color palette.',
             practiceExercise:
               'Design 1 clickable thumbnail concept with a strong visual focal point and a 3-word title.',
+            youtubeId: 'CLn76c8ESq4',
+            youtubeUrl: 'https://www.youtube.com/watch?v=CLn76c8ESq4',
+            instructorName: 'CodeWithHarry',
           },
         ],
         quickChecklist: [
@@ -1125,7 +1175,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
         lessonDurationSeconds: 3900,
         initialElapsedSeconds: 0,
         requiredTierId: 'startup',
-        youtubeUrl: '',
+        youtubeId: 'jhKvoUfMPgc',
+        youtubeUrl: 'https://www.youtube.com/watch?v=jhKvoUfMPgc',
+        instructorName: 'Ishan Sharma',
         driveFolderLabel: 'AI & Content Creation',
         chapters: [
           {
@@ -1140,6 +1192,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
               'Specify the model role, background context, exact task, target audience, format, and hard constraints.',
             practiceExercise:
               'Rewrite a vague prompt ("write a caption") into a structured prompt specifying role, tone, length, and CTA.',
+            youtubeId: 'jhKvoUfMPgc',
+            youtubeUrl: 'https://www.youtube.com/watch?v=jhKvoUfMPgc',
+            instructorName: 'Ishan Sharma',
           },
           {
             id: 'ai-ch-4-2',
@@ -1153,6 +1208,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
               'Include 2–3 input/output examples for style matching and ask the model to break complex tasks into steps.',
             practiceExercise:
               'Write a few-shot prompt using 2 examples of your preferred writing style to generate a 3rd post.',
+            youtubeId: 'jhKvoUfMPgc',
+            youtubeUrl: 'https://www.youtube.com/watch?v=jhKvoUfMPgc',
+            instructorName: 'Ishan Sharma',
           },
           {
             id: 'ai-ch-4-3',
@@ -1166,6 +1224,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
               'Use targeted follow-ups to tighten clarity, fix factual gaps, adjust voice, and verify against a quality rubric.',
             practiceExercise:
               'Run one draft through a 3-point critique prompt (clarity, accuracy, engagement) and log the changes.',
+            youtubeId: 'jhKvoUfMPgc',
+            youtubeUrl: 'https://www.youtube.com/watch?v=jhKvoUfMPgc',
+            instructorName: 'Ishan Sharma',
           },
         ],
         quickChecklist: [
@@ -1260,7 +1321,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
         lessonDurationSeconds: 4200,
         initialElapsedSeconds: 0,
         requiredTierId: 'startup',
-        youtubeUrl: '',
+        youtubeId: 'F0seD1tT74E',
+        youtubeUrl: 'https://www.youtube.com/watch?v=F0seD1tT74E',
+        instructorName: 'Ishan Sharma',
         driveFolderLabel: 'AI & Content Creation',
         chapters: [
           {
@@ -1275,6 +1338,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
               'Define standing tone/rules in system prompts and request outputs as Markdown tables, JSON, or checklists.',
             practiceExercise:
               'Draft a reusable system instruction for your brand voice and request output as a 3-column table.',
+            youtubeId: 'F0seD1tT74E',
+            youtubeUrl: 'https://www.youtube.com/watch?v=F0seD1tT74E',
+            instructorName: 'Ishan Sharma',
           },
           {
             id: 'ai-ch-5-2',
@@ -1288,6 +1354,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
               'Provide reference excerpts, instruct the model to cite only given facts, and flag uncertainty explicitly.',
             practiceExercise:
               'Paste a short article snippet and prompt the AI to summarize key claims using only facts from the text.',
+            youtubeId: 'F0seD1tT74E',
+            youtubeUrl: 'https://www.youtube.com/watch?v=F0seD1tT74E',
+            instructorName: 'Ishan Sharma',
           },
           {
             id: 'ai-ch-5-3',
@@ -1301,6 +1370,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
               'Organize tested prompts by task (research, drafting, editing, repurposing) with fill-in-the-blank variables.',
             practiceExercise:
               'Save 3 parameterized templates using [bracketed variables] for your weekly content workflow.',
+            youtubeId: 'F0seD1tT74E',
+            youtubeUrl: 'https://www.youtube.com/watch?v=F0seD1tT74E',
+            instructorName: 'Ishan Sharma',
           },
         ],
         quickChecklist: [
@@ -1525,7 +1597,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
         lessonDurationSeconds: 1800,
         initialElapsedSeconds: 900,
         requiredTierId: 'startup',
+        youtubeId: 'gV0J-pWJDVk',
         youtubeUrl: 'https://www.youtube.com/watch?v=gV0J-pWJDVk',
+        instructorName: 'D2C Decoded (Nikhil)',
         driveFolderLabel: 'Digital Marketing',
         quickChecklist: [
           'Verified Meta Business Manager, Pixel & Conversion API setup',
@@ -1563,7 +1637,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
         lessonDurationSeconds: 1620,
         initialElapsedSeconds: 420,
         requiredTierId: 'startup',
+        youtubeId: '8OSj90r6aTA',
         youtubeUrl: 'https://www.youtube.com/watch?v=8OSj90r6aTA',
+        instructorName: 'WsCube Tech',
         driveFolderLabel: 'Digital Marketing',
         quickChecklist: [
           'Structured 3-second ad hook + problem-solution copy',
@@ -1589,18 +1665,20 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
       {
         id: 'dm-mod-3',
         number: 3,
-        title: 'Module 3: Meta Ads Full Course with AI 2026 (Marketing Fundas Playlist)',
+        title: 'Module 3: Meta Ads Full Course with AI 2026 (Marketing Fundas)',
         breadcrumbLabel: 'Module 3: AI Ad Funnels',
         lessonTitle: 'Marketing Fundas — Meta Ads Full Course with AI 2026 — Module 3',
         lessonsCompleted: 0,
         totalLessons: 4,
-        durationLabel: 'Playlist • Self-paced',
+        durationLabel: '4 Lessons • Self-paced',
         startSeconds: 3420,
         endSeconds: 5220,
         lessonDurationSeconds: 1800,
         initialElapsedSeconds: 0,
         requiredTierId: 'startup',
-        youtubeUrl: 'https://www.youtube.com/playlist?list=PLXwTOG3-tRwic0k-UGQmIAQGs25jARRSA',
+        youtubeId: 'gzvcv7HTo28',
+        youtubeUrl: 'https://www.youtube.com/watch?v=gzvcv7HTo28',
+        instructorName: 'Marketing Fundas',
         driveFolderLabel: 'Digital Marketing',
         quickChecklist: [
           'Built warm retargeting audience excluding recent 30-day buyers',
@@ -1616,7 +1694,7 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
           'digital-marketing',
           3,
           'Meta Ads Full Course with AI 2026',
-          'https://www.youtube.com/playlist?list=PLXwTOG3-tRwic0k-UGQmIAQGs25jARRSA',
+          'https://www.youtube.com/watch?v=gzvcv7HTo28',
         ),
       },
       {
@@ -1633,7 +1711,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
         lessonDurationSeconds: 1800,
         initialElapsedSeconds: 0,
         requiredTierId: 'startup',
+        youtubeId: '8OSj90r6aTA',
         youtubeUrl: 'https://www.youtube.com/watch?v=8OSj90r6aTA',
+        instructorName: 'WsCube Tech',
         driveFolderLabel: 'Digital Marketing',
         quickChecklist: [
           'Completed daily LinkedIn outreach & OLX local lead generation routine',
@@ -1762,8 +1842,8 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
     courseId: 'ui-ux-figma',
     shortTitle: 'UI/UX Design & Figma',
     headerTitle: 'UI/UX Design & Figma Bootcamp Hindi (Ansh Mehra)',
-    youtubeVideoId: '',
-    youtubeUrl: '',
+    youtubeVideoId: 'Y40J_DomBu4',
+    youtubeUrl: 'https://www.youtube.com/watch?v=Y40J_DomBu4',
     playlistLabel: 'UI/UX & Figma Bootcamp Hindi',
     driveFolderLabel: 'UI/UX Design & Figma',
     instructorName: 'Ansh Mehra',
@@ -1780,18 +1860,20 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
       {
         id: 'ux-mod-1',
         number: 1,
-        title: 'Module 1: Complete UI/UX Design Course 2026 (Welldux Playlist)',
+        title: 'Module 1: Complete UI/UX Design Course 2026 (Ansh Mehra)',
         breadcrumbLabel: 'Module 1: UI/UX Foundations',
-        lessonTitle: 'Welldux — Complete UI/UX Design Course 2026 — Module 1',
+        lessonTitle: 'Ansh Mehra — UI/UX Design Foundations & Hierarchy — Module 1',
         lessonsCompleted: 2,
         totalLessons: 4,
-        durationLabel: 'YouTube Playlist • Now Playing',
+        durationLabel: '4 Lessons • Now Playing',
         startSeconds: 0,
         endSeconds: 1200,
         lessonDurationSeconds: 1200,
         initialElapsedSeconds: 300,
         requiredTierId: 'startup',
-        youtubeUrl: '',
+        youtubeId: 'Y40J_DomBu4',
+        youtubeUrl: 'https://www.youtube.com/watch?v=Y40J_DomBu4',
+        instructorName: 'Ansh Mehra',
         driveFolderLabel: 'UI/UX Design & Figma',
         quickChecklist: [
           'Defined user personas and problem statements for target product',
@@ -1813,24 +1895,26 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
           'ui-ux-figma',
           1,
           'Complete UI/UX Design Course 2026',
-          'https://help.figma.com/hc/en-us/sections/4405269443991-Figma-for-beginners',
+          'https://www.youtube.com/watch?v=Y40J_DomBu4',
         ),
       },
       {
         id: 'ux-mod-2',
         number: 2,
-        title: 'Module 2: Figma UI/UX Designing Tool (College Wallah Playlist)',
+        title: 'Module 2: Figma UI/UX Designing Tool (College Wallah)',
         breadcrumbLabel: 'Module 2: Figma Tool Mastery',
         lessonTitle: 'College Wallah — Figma UI/UX Designing Tool — Module 2',
         lessonsCompleted: 0,
         totalLessons: 4,
-        durationLabel: 'YouTube Playlist • Self-paced',
+        durationLabel: '4 Lessons • Self-paced',
         startSeconds: 1200,
         endSeconds: 2400,
         lessonDurationSeconds: 1200,
         initialElapsedSeconds: 0,
         requiredTierId: 'startup',
-        youtubeUrl: '',
+        youtubeId: 'QQv2VlMmBT8',
+        youtubeUrl: 'https://www.youtube.com/watch?v=QQv2VlMmBT8',
+        instructorName: 'College Wallah (Saurabh Saini)',
         driveFolderLabel: 'UI/UX Design & Figma',
         quickChecklist: [
           'Configured Auto-Layout constraints for responsive cards',
@@ -1846,24 +1930,26 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
           'ui-ux-figma',
           2,
           'Figma UI/UX Designing Tool',
-          'https://help.figma.com/hc/en-us/sections/4405269443991-Figma-for-beginners',
+          'https://www.youtube.com/watch?v=QQv2VlMmBT8',
         ),
       },
       {
         id: 'ux-mod-3',
         number: 3,
-        title: 'Module 3: UI/UX Design For Beginners with Projects (Ali Hassan)',
+        title: 'Module 3: UI/UX Design For Beginners with Projects (Ansh Mehra)',
         breadcrumbLabel: 'Module 3: Hands-On Projects',
-        lessonTitle: 'Ali Hassan — UI/UX Design For Beginners with Projects 2026 — Module 3',
+        lessonTitle: 'Ansh Mehra — UI/UX Design For Beginners with Projects 2026 — Module 3',
         lessonsCompleted: 0,
         totalLessons: 4,
-        durationLabel: 'YouTube Playlist • Self-paced',
+        durationLabel: '4 Lessons • Self-paced',
         startSeconds: 2400,
         endSeconds: 3600,
         lessonDurationSeconds: 1200,
         initialElapsedSeconds: 0,
         requiredTierId: 'startup',
-        youtubeUrl: '',
+        youtubeId: 'Y40J_DomBu4',
+        youtubeUrl: 'https://www.youtube.com/watch?v=Y40J_DomBu4',
+        instructorName: 'Ansh Mehra',
         driveFolderLabel: 'UI/UX Design & Figma',
         quickChecklist: [
           'Designed complete web and mobile app screens with >= 4.5:1 WCAG contrast',
@@ -1871,7 +1957,7 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
         ],
         codeFileName: 'breakpoints.ts',
         codeLines: ['export const BREAKPOINTS = { mobile: 390, desktop: 1440 };'],
-        terminalLines: ['Ali Hassan — UI/UX Design For Beginners with Projects 2026'],
+        terminalLines: ['Ansh Mehra — UI/UX Design For Beginners with Projects 2026'],
         description:
           'Apply Figma auto-layout and design systems to real web and mobile client portfolio projects.',
         assessmentNote: 'Practice Project Review',
@@ -1879,7 +1965,7 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
           'ui-ux-figma',
           3,
           'UI/UX Design For Beginners with Projects 2026',
-          'https://help.figma.com/hc/en-us/sections/4405269443991-Figma-for-beginners',
+          'https://www.youtube.com/watch?v=Y40J_DomBu4',
         ),
       },
       {
@@ -1896,7 +1982,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
         lessonDurationSeconds: 900,
         initialElapsedSeconds: 0,
         requiredTierId: 'startup',
-        youtubeUrl: '',
+        youtubeId: 'uQsyobT2Rv8',
+        youtubeUrl: 'https://www.youtube.com/watch?v=uQsyobT2Rv8',
+        instructorName: 'Website Learners',
         driveFolderLabel: 'UI/UX Design & Figma',
         quickChecklist: ['Completed rapid 15-minute landing page wireframe to UI sprint'],
         codeFileName: 'rapid_sprint.md',
@@ -1908,7 +1996,7 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
           'ui-ux-figma',
           4,
           'Master Figma UI Design in 15 Minutes',
-          'https://help.figma.com/hc/en-us/sections/4405269443991-Figma-for-beginners',
+          'https://www.youtube.com/watch?v=uQsyobT2Rv8',
         ),
       },
       {
@@ -1925,7 +2013,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
         lessonDurationSeconds: 1200,
         initialElapsedSeconds: 0,
         requiredTierId: 'startup',
-        youtubeUrl: '',
+        youtubeId: 'QQv2VlMmBT8',
+        youtubeUrl: 'https://www.youtube.com/watch?v=QQv2VlMmBT8',
+        instructorName: 'College Wallah / Figma Learn',
         driveFolderLabel: 'UI/UX Design & Figma',
         quickChecklist: [
           'Completed Figma Learn official beginner guide & developer handoff prep',
@@ -2059,7 +2149,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
         lessonDurationSeconds: 900,
         initialElapsedSeconds: 210,
         requiredTierId: 'startup',
-        youtubeUrl: 'https://www.youtube.com/playlist?list=PLOzRYVm0a65fnUjrixHsDhYRaJj1K_xqB',
+        youtubeId: '_SfurkySjY4',
+        youtubeUrl: 'https://www.youtube.com/watch?v=_SfurkySjY4',
+        instructorName: 'NPTEL IIT Bombay (Prof. Devdip Purkayastha)',
         driveFolderLabel: 'Sales & Business',
         quickChecklist: [
           'Mapped core unit economics and customer problem fit',
@@ -2067,12 +2159,12 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
         ],
         codeFileName: 'discovery_script.md',
         codeLines: [
-          '# Business & Discovery Fundamentals — Raj Shamani / Dr. Vivek Bindra',
+          '# Business & Discovery Fundamentals — NPTEL IIT Bombay',
           '1. Context Check: "What target revenue are you aiming for over 90 days?"',
           '2. Bottleneck Probe: "Where do prospects stall right now?"',
           '3. Value Anchor: Map skill mastery directly to measurable ROI.',
         ],
-        terminalLines: ['Playlist: NPTEL IIT Bombay — Business Fundamentals For Entrepreneurs'],
+        terminalLines: ['NPTEL IIT Bombay — Business Fundamentals For Entrepreneurs'],
         description:
           'Understand core entrepreneurship unit economics, internal operations, and high-trust customer discovery.',
         assessmentNote: 'Milestone Quiz 1: Ready to Take (80% Passing Score Required)',
@@ -2080,7 +2172,7 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
           'sales-business',
           1,
           'Business Fundamentals For Entrepreneurs (NPTEL IIT Bombay)',
-          'https://www.youtube.com/playlist?list=PLOzRYVm0a65fnUjrixHsDhYRaJj1K_xqB',
+          'https://www.youtube.com/watch?v=_SfurkySjY4',
         ),
       },
       {
@@ -2091,13 +2183,15 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
         lessonTitle: 'Keshav Dimri — Startup Masterclass (Full Course in Hindi) — Module 2',
         lessonsCompleted: 0,
         totalLessons: 4,
-        durationLabel: 'YouTube Playlist • Self-paced',
+        durationLabel: '4 Lessons • Self-paced',
         startSeconds: 900,
         endSeconds: 1800,
         lessonDurationSeconds: 900,
         initialElapsedSeconds: 0,
         requiredTierId: 'startup',
-        youtubeUrl: 'https://www.youtube.com/playlist?list=PLggBmz2MCtoi4Q5jxffkczhv4vSRxgQHX',
+        youtubeId: 'QUpxH943bks',
+        youtubeUrl: 'https://www.youtube.com/watch?v=QUpxH943bks',
+        instructorName: 'Keshav Dimri',
         driveFolderLabel: 'Sales & Business',
         quickChecklist: ['Completed startup validation & go-to-market positioning worksheet'],
         codeFileName: 'followup_cadence.md',
@@ -2106,14 +2200,14 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
           'Day 3: Real proof breakdown & outcome clarity',
           'Day 6: Respectful closing prompt',
         ],
-        terminalLines: ['Playlist: Keshav Dimri — Startup Masterclass (Hindi)'],
+        terminalLines: ['Keshav Dimri — Startup Masterclass (Hindi)'],
         description: 'Build repeatable DM & WhatsApp follow-up systems and startup validation playbooks.',
         assessmentNote: 'Milestone Quiz 2 unlocks after Module 2',
         resources: buildModuleResources(
           'sales-business',
           2,
           'Startup Masterclass (Full Course in Hindi)',
-          'https://www.youtube.com/playlist?list=PLggBmz2MCtoi4Q5jxffkczhv4vSRxgQHX',
+          'https://www.youtube.com/watch?v=QUpxH943bks',
         ),
       },
       {
@@ -2124,25 +2218,27 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
         lessonTitle: 'Marketing Fundas — Marketing and Sales Full Course in Hindi — Module 3',
         lessonsCompleted: 0,
         totalLessons: 4,
-        durationLabel: 'YouTube Playlist • Self-paced',
+        durationLabel: '4 Lessons • Self-paced',
         startSeconds: 1800,
         endSeconds: 2700,
         lessonDurationSeconds: 900,
         initialElapsedSeconds: 0,
         requiredTierId: 'startup',
-        youtubeUrl: 'https://www.youtube.com/playlist?list=PLXwTOG3-tRwiE5iJX66pToRJSGDifTtrE',
+        youtubeId: 'yWnB8z32eg0',
+        youtubeUrl: 'https://www.youtube.com/watch?v=yWnB8z32eg0',
+        instructorName: 'Marketing Fundas',
         driveFolderLabel: 'Sales & Business',
         quickChecklist: ['Practiced objection reframing scripts & consultative closing'],
         codeFileName: 'objections.md',
         codeLines: ['"I need time" -> Separate decision uncertainty from cashflow'],
-        terminalLines: ['Playlist: Marketing Fundas — Marketing and Sales Full Course in Hindi'],
+        terminalLines: ['Marketing Fundas — Marketing and Sales Full Course in Hindi'],
         description: 'Address budget, timing, and partner objections with clarity using Hindi sales frameworks.',
         assessmentNote: 'Quiz 3 Ready',
         resources: buildModuleResources(
           'sales-business',
           3,
           'Marketing and Sales Full Course in Hindi',
-          'https://www.youtube.com/playlist?list=PLXwTOG3-tRwiE5iJX66pToRJSGDifTtrE',
+          'https://www.youtube.com/watch?v=yWnB8z32eg0',
         ),
       },
       {
@@ -2159,7 +2255,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
         lessonDurationSeconds: 900,
         initialElapsedSeconds: 0,
         requiredTierId: 'startup',
+        youtubeId: 'qwnw1qfPU4Y',
         youtubeUrl: 'https://www.youtube.com/watch?v=qwnw1qfPU4Y',
+        instructorName: 'Umar Tazkeer',
         driveFolderLabel: 'Sales & Business',
         quickChecklist: [
           'Completed 3h 11m Marketing Fundamentals class & Simplilearn tutorial review',
@@ -2291,7 +2389,7 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
     courseId: 'full-stack-web',
     shortTitle: 'Full Stack Web Development',
     headerTitle: 'Full Stack Web Development (Chai aur Code / Apna College)',
-    youtubeVideoId: '',
+    youtubeVideoId: 'tVzUXW6siu0',
     youtubeUrl: 'https://www.youtube.com/playlist?list=PLu0W_9lII9agq5TrH9XLIKQvv0iaF2X3w',
     playlistLabel: 'Full Stack Web Development',
     driveFolderLabel: 'Full Stack Web Development',
@@ -2309,7 +2407,7 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
       {
         id: 'fs-mod-1',
         number: 1,
-        title: 'Module 1: Sigma Web Development Course (CodeWithHarry Playlist)',
+        title: 'Module 1: Sigma Web Development Course (CodeWithHarry)',
         breadcrumbLabel: 'Module 1: Modern Frontend',
         lessonTitle: 'CodeWithHarry — Sigma Web Development Course — Module 1',
         lessonsCompleted: 4,
@@ -2320,7 +2418,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
         lessonDurationSeconds: 780,
         initialElapsedSeconds: 780,
         requiredTierId: 'startup',
-        youtubeUrl: 'https://www.youtube.com/playlist?list=PLu0W_9lII9agq5TrH9XLIKQvv0iaF2X3w',
+        youtubeId: 'tVzUXW6siu0',
+        youtubeUrl: 'https://www.youtube.com/watch?v=tVzUXW6siu0',
+        instructorName: 'CodeWithHarry',
         driveFolderLabel: 'Full Stack Web Development',
         codeFileName: 'layout.tsx',
         codeLines: [
@@ -2332,7 +2432,7 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
           '}',
         ],
         terminalLines: [
-          'Playlist: CodeWithHarry — Sigma Web Development Course',
+          'CodeWithHarry — Sigma Web Development Course',
           'Module 1 completed • 6h 30m verified watch time',
         ],
         description:
@@ -2342,13 +2442,13 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
           'full-stack-web',
           1,
           'Sigma Web Development Course (CodeWithHarry)',
-          'https://www.youtube.com/playlist?list=PLu0W_9lII9agq5TrH9XLIKQvv0iaF2X3w',
+          'https://www.youtube.com/watch?v=tVzUXW6siu0',
         ),
       },
       {
         id: 'fs-mod-2',
         number: 2,
-        title: 'Module 2: Complete Web Dev using MERN Stack (CodeHelp / Babbar)',
+        title: 'Module 2: Complete Web Dev using MERN Stack (CodeHelp by Babbar)',
         breadcrumbLabel: 'Module 2: MERN Stack',
         lessonTitle: 'CodeHelp by Babbar — Complete Web Dev using MERN Stack — Module 2',
         lessonsCompleted: 5,
@@ -2359,7 +2459,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
         lessonDurationSeconds: 840,
         initialElapsedSeconds: 840,
         requiredTierId: 'startup',
-        youtubeUrl: 'https://www.youtube.com/playlist?list=PLDzeHZWIZsTo0wSBcg4-NMIbC0L8evLrD',
+        youtubeId: 'Vi9bxu-M-ag',
+        youtubeUrl: 'https://www.youtube.com/watch?v=Vi9bxu-M-ag',
+        instructorName: 'CodeHelp (Love Babbar)',
         driveFolderLabel: 'Full Stack Web Development',
         codeFileName: 'fetchClient.ts',
         codeLines: [
@@ -2370,7 +2472,7 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
           '}',
         ],
         terminalLines: [
-          'Playlist: CodeHelp - by Babbar — Complete Web Dev using MERN stack',
+          'CodeHelp by Babbar — Complete Web Dev using MERN Stack',
           'Module 2 completed • 8h 15m verified watch time',
         ],
         description:
@@ -2380,13 +2482,13 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
           'full-stack-web',
           2,
           'Complete Web Dev using MERN Stack',
-          'https://www.youtube.com/playlist?list=PLDzeHZWIZsTo0wSBcg4-NMIbC0L8evLrD',
+          'https://www.youtube.com/watch?v=Vi9bxu-M-ag',
         ),
       },
       {
         id: 'fs-mod-3',
         number: 3,
-        title: 'Module 3: Web Development Full Course 2026 (Coder Army Playlist)',
+        title: 'Module 3: Web Development Full Course 2026 (Coder Army)',
         breadcrumbLabel: 'Module 3: Backend & APIs',
         lessonTitle: 'Coder Army — Web Development Full Course 2026 — Module 3',
         lessonsCompleted: 3,
@@ -2397,7 +2499,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
         lessonDurationSeconds: 3160,
         initialElapsedSeconds: 1458,
         requiredTierId: 'startup',
-        youtubeUrl: 'https://www.youtube.com/playlist?list=PLQEaRBV9gAFsistSzOgnD4cWgFGRVda4X',
+        youtubeId: '1pcikNlDB-4',
+        youtubeUrl: 'https://www.youtube.com/watch?v=1pcikNlDB-4',
+        instructorName: 'Coder Army (Rohit Negi)',
         driveFolderLabel: 'Full Stack Web Development',
         codeFileName: 'courses.router.ts',
         codeLines: [
@@ -2418,8 +2522,8 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
           'export default router;',
         ],
         terminalLines: [
-          '[express] Listening on port 3000 — Chai aur Code / Apna College',
-          'Playlist: Coder Army — Web Development Full Course 2026',
+          'Coder Army (Rohit Negi) — Web Development Full Course 2026',
+          'Building REST APIs with Node.js, Express & Databases',
         ],
         description:
           'Build scalable Express REST APIs, configure auth middleware, and connect cloud databases. Verified watch time tracks automatically.',
@@ -2428,14 +2532,14 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
           'full-stack-web',
           3,
           'Web Development Full Course 2026 (Coder Army)',
-          'https://www.youtube.com/playlist?list=PLQEaRBV9gAFsistSzOgnD4cWgFGRVda4X',
+          'https://www.youtube.com/watch?v=1pcikNlDB-4',
         ),
       },
       {
         id: 'fs-mod-4',
         number: 4,
         title: 'Module 4: Apna College — Full Stack Web Development Course',
-        breadcrumbLabel: 'Module 4: Apna College Playlist',
+        breadcrumbLabel: 'Module 4: Apna College',
         lessonTitle: 'Apna College — Full Stack Web Development Course — Module 4',
         lessonsCompleted: 0,
         totalLessons: 5,
@@ -2445,7 +2549,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
         lessonDurationSeconds: 1220,
         initialElapsedSeconds: 0,
         requiredTierId: 'creator',
-        youtubeUrl: 'https://www.youtube.com/playlist?list=PLfqMhTWNBTe3H6c9OGXb5_6wcc1Mca52n',
+        youtubeId: 'HcOc7P5BMi4',
+        youtubeUrl: 'https://www.youtube.com/watch?v=HcOc7P5BMi4',
+        instructorName: 'Apna College (Shradha Khapra)',
         driveFolderLabel: 'Full Stack Web Development',
         codeFileName: 'order.schema.ts',
         codeLines: [
@@ -2456,7 +2562,7 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
           '});',
           "export const OrderModel = model('Order', OrderSchema);",
         ],
-        terminalLines: ['Playlist: Apna College — Web Development Course'],
+        terminalLines: ['Apna College (Shradha Khapra) — Web Development Course'],
         description:
           'Design normalized & embedded database schemas, compound indexes, and full-stack MVC web apps.',
         assessmentNote: 'Unlocks upon reaching Creator Wave Tier',
@@ -2464,25 +2570,27 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
           'full-stack-web',
           4,
           'Apna College — Web Development Course',
-          'https://www.youtube.com/playlist?list=PLfqMhTWNBTe3H6c9OGXb5_6wcc1Mca52n',
+          'https://www.youtube.com/watch?v=HcOc7P5BMi4',
         ),
       },
       {
         id: 'fs-mod-5',
         number: 5,
-        title: 'Module 5: The Odin Project — Full Stack JavaScript Path',
+        title: 'Module 5: Chai aur Code — Full Stack JavaScript & React Path',
         breadcrumbLabel: 'Module 5: Full Stack JS Path',
-        lessonTitle: 'The Odin Project — Full Stack JavaScript Path — Module 5',
+        lessonTitle: 'Chai aur Code — Full Stack JavaScript & React Architecture — Module 5',
         lessonsCompleted: 0,
         totalLessons: 4,
-        durationLabel: 'Study Guide • 6h 30m',
+        durationLabel: '4 Lessons • 6h 30m',
         startSeconds: 6000,
         endSeconds: 7200,
         lessonDurationSeconds: 1200,
         initialElapsedSeconds: 0,
         requiredTierId: 'pro',
         prerequisiteLocked: true,
-        youtubeUrl: 'https://www.youtube.com/playlist?list=PLu0W_9lII9agq5TrH9XLIKQvv0iaF2X3w',
+        youtubeId: 'sscX432bMZo',
+        youtubeUrl: 'https://www.youtube.com/watch?v=sscX432bMZo',
+        instructorName: 'Chai aur Code (Hitesh Choudhary)',
         driveFolderLabel: 'Full Stack Web Development',
         codeFileName: 'store.ts',
         codeLines: [
@@ -2497,8 +2605,8 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
         resources: buildModuleResources(
           'full-stack-web',
           5,
-          'The Odin Project — Full Stack JavaScript Path',
-          'https://www.theodinproject.com/paths/full-stack-javascript',
+          'Chai aur Code — Full Stack JavaScript & React Path',
+          'https://www.youtube.com/watch?v=sscX432bMZo',
         ),
       },
       {
@@ -2506,7 +2614,7 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
         number: 6,
         title: 'Module 6: Final Milestone Assessment & Certificate Unlock',
         breadcrumbLabel: 'Module 6: Final Capstone',
-        lessonTitle: 'Lesson 1: Production Deployment & Certificate Verification — Module 6',
+        lessonTitle: 'Chai aur Code — Production Backend & Final Capstone — Module 6',
         lessonsCompleted: 0,
         totalLessons: 3,
         durationLabel: '3 Lessons • 4h 30m',
@@ -2516,7 +2624,9 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
         initialElapsedSeconds: 0,
         requiredTierId: 'pro',
         prerequisiteLocked: true,
-        youtubeUrl: 'https://www.youtube.com/playlist?list=PLfqMhTWNBTe3H6c9OGXb5_6wcc1Mca52n',
+        youtubeId: '_TjtAyMkiTI',
+        youtubeUrl: 'https://www.youtube.com/watch?v=_TjtAyMkiTI',
+        instructorName: 'Chai aur Code (Hitesh Choudhary)',
         driveFolderLabel: 'Full Stack Web Development',
         codeFileName: 'deploy.yml',
         codeLines: [
@@ -2531,7 +2641,7 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
           'full-stack-web',
           6,
           'Final Milestone Assessment & Certificate Unlock',
-          'https://www.theodinproject.com/paths/full-stack-javascript',
+          'https://www.youtube.com/watch?v=_TjtAyMkiTI',
         ),
       },
     ],

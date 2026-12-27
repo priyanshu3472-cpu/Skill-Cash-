@@ -8,6 +8,7 @@ import {
   calculatePerReferralRupees,
   evaluateUserProgression,
   formatWholeRupees,
+  getDefaultCourseIdForTier,
   isCourseUnlockedForTier,
   resolveReferralAttribution,
   routePurchaseFunds,
@@ -252,4 +253,12 @@ test('withdrawal input validation enforces 2-referral unlock, balance limits, UP
     bankIfsc: 'HDFC0001234',
   });
   assert.equal(validBank.ok, true);
+});
+
+test('getDefaultCourseIdForTier opens each tier learner on their matching pack course', () => {
+  assert.equal(getDefaultCourseIdForTier('startup'), 'digital-marketing');
+  assert.equal(getDefaultCourseIdForTier('standard'), 'ai-content');
+  assert.equal(getDefaultCourseIdForTier('creator'), 'ui-ux-figma');
+  assert.equal(getDefaultCourseIdForTier('pro'), 'full-stack-web');
+  assert.equal(getDefaultCourseIdForTier('premium'), 'sales-business');
 });

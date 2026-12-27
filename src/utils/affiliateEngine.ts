@@ -255,6 +255,22 @@ export function isCourseUnlockedForTier(course: DashboardCourse, activeTierId: T
 }
 
 /**
+ * Selects the learner's primary default course based on their tier
+ * (e.g. Startup -> Digital Marketing & Meta Ads, Standard -> AI & Content Creation).
+ */
+export function getDefaultCourseIdForTier(
+  tierId: TierId,
+  courses: DashboardCourse[] = DASHBOARD_COURSES,
+): string {
+  const exactMatch = courses.find((c) => c.minTierId === tierId);
+  if (exactMatch) return exactMatch.id;
+  const highestUnlocked = [...courses]
+    .reverse()
+    .find((c) => isCourseUnlockedForTier(c, tierId));
+  return highestUnlocked?.id ?? courses[0]?.id ?? 'digital-marketing';
+}
+
+/**
  * Computes whole-rupee (zero decimals) commission for a pack at a given rate.
  */
 export function calculatePerReferralRupees(packagePrice: number, commissionRate: number): number {

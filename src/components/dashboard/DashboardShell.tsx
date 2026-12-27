@@ -36,6 +36,7 @@ import type {
 } from '../../services/educashRealtime';
 import {
   evaluateUserProgression,
+  getDefaultCourseIdForTier,
   getTierIndex,
   type DashboardCourse,
   type PurchaseOrderRecord,
@@ -244,7 +245,12 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
   const [affiliateFocus, setAffiliateFocus] = useState<'tree' | 'promo' | null>(null);
   const [chatsInitialTab, setChatsInitialTab] = useState<'broadcast' | 'tickets'>('broadcast');
   const [profileSubScreen, setProfileSubScreen] = useState<ProfileSubScreen>('menu');
-  const [selectedCourseId, setSelectedCourseId] = useState<string>('full-stack-web');
+  const [selectedCourseId, setSelectedCourseId] = useState<string>(() =>
+    getDefaultCourseIdForTier(user.tierId, courses),
+  );
+  useEffect(() => {
+    setSelectedCourseId(getDefaultCourseIdForTier(user.tierId, courses));
+  }, [user.userId]);
   const [courseSwitcherOpen, setCourseSwitcherOpen] = useState(false);
   const [progressByCourse, setProgressByCourse] = useState<Record<string, CourseProgressState>>(
     () => loadSavedProgressMap(),
