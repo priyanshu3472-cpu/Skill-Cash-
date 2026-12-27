@@ -5,6 +5,7 @@ export interface WorkspaceQuizQuestion {
   question: string;
   options: string[];
   correctIndex: number;
+  explanation: string;
 }
 
 export interface WorkspaceResource {
@@ -12,7 +13,7 @@ export interface WorkspaceResource {
   title: string;
   filename: string;
   sizeLabel: string;
-  kind: 'pdf' | 'checklist' | 'repo' | 'code';
+  kind: 'pdf' | 'checklist' | 'repo' | 'code' | 'video';
   repoUrl?: string;
   sections: string[];
 }
@@ -57,6 +58,7 @@ export interface CourseWorkspaceSpec {
   totalQuizzes: number;
   modules: WorkspaceModule[];
   quizQuestions: WorkspaceQuizQuestion[];
+  extraQuizQuestions?: WorkspaceQuizQuestion[];
   resources: WorkspaceResource[];
 }
 
@@ -279,6 +281,47 @@ export function isModuleUnlocked(
   return { unlocked: true, reason: null };
 }
 
+export interface GradedQuizQuestionResult {
+  questionId: string;
+  isCorrect: boolean;
+  selectedIndex: number | null;
+  correctIndex: number;
+  correctAnswerText: string;
+  explanation: string;
+}
+
+export function getQuizQuestionSet(
+  spec: CourseWorkspaceSpec,
+  refreshAttempt: number,
+): WorkspaceQuizQuestion[] {
+  const base = spec.quizQuestions ?? [];
+  if (refreshAttempt <= 0) {
+    return base;
+  }
+  const combinedPool = [...(spec.extraQuizQuestions ?? []), ...base];
+  if (combinedPool.length === 0) return [];
+
+  const targetCount = Math.min(combinedPool.length, Math.max(base.length, 4));
+  const rotated: WorkspaceQuizQuestion[] = [];
+  const shift = refreshAttempt % combinedPool.length;
+  for (let i = 0; i < combinedPool.length; i += 1) {
+    rotated.push(combinedPool[(i + shift) % combinedPool.length]);
+  }
+  const picked = rotated.slice(0, targetCount);
+
+  return picked.map((q, qIdx) => {
+    const optShift = (refreshAttempt + qIdx) % q.options.length;
+    if (optShift === 0 || q.options.length <= 1) return q;
+    const rotatedOptions = q.options.map((_, i) => q.options[(i + optShift) % q.options.length]);
+    const nextCorrectIndex = (q.correctIndex - optShift + q.options.length) % q.options.length;
+    return {
+      ...q,
+      options: rotatedOptions,
+      correctIndex: nextCorrectIndex,
+    };
+  });
+}
+
 export function gradeMilestoneQuiz(
   questions: WorkspaceQuizQuestion[],
   selectedIndices: Record<string, number>,
@@ -287,14 +330,29 @@ export function gradeMilestoneQuiz(
   total: number;
   scorePercent: number;
   passed: boolean;
+  questionResults: GradedQuizQuestionResult[];
 } {
   const total = questions.length;
-  if (total === 0) return { correctCount: 0, total: 0, scorePercent: 100, passed: true };
+  if (total === 0) {
+    return { correctCount: 0, total: 0, scorePercent: 100, passed: true, questionResults: [] };
+  }
   let correctCount = 0;
+  const questionResults: GradedQuizQuestionResult[] = [];
   for (const q of questions) {
-    if (selectedIndices[q.id] === q.correctIndex) {
+    const selectedRaw = selectedIndices[q.id];
+    const selectedIndex = typeof selectedRaw === 'number' ? selectedRaw : null;
+    const isCorrect = selectedIndex === q.correctIndex;
+    if (isCorrect) {
       correctCount += 1;
     }
+    questionResults.push({
+      questionId: q.id,
+      isCorrect,
+      selectedIndex,
+      correctIndex: q.correctIndex,
+      correctAnswerText: q.options[q.correctIndex] ?? '',
+      explanation: q.explanation,
+    });
   }
   const scorePercent = Math.round((correctCount / total) * 100);
   return {
@@ -302,6 +360,7 @@ export function gradeMilestoneQuiz(
     total,
     scorePercent,
     passed: scorePercent >= 80,
+    questionResults,
   };
 }
 
@@ -554,12 +613,64 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
           'Skip qualification',
         ],
         correctIndex: 1,
+        explanation: 'Understanding the prospect’s goal and bottleneck builds trust and lets you frame the exact relevant skill pack.',
       },
       {
         id: 'sb-q2',
         question: 'What passing score unlocks an EduCash Milestone Quiz?',
         options: ['50%', '65%', '80%', '100%'],
         correctIndex: 2,
+        explanation: 'All EduCash Milestone Quizzes require at least 80% accuracy before certification progress is credited.',
+      },
+      {
+        id: 'sb-q3',
+        question: 'When a lead replies "I will think about it", what is the best next consultative step?',
+        options: [
+          'Send repeated generic discount messages',
+          'Politely isolate whether the uncertainty is timing, skill fit, or budget clarity',
+          'Close the conversation immediately',
+          'Promise guaranteed income results',
+        ],
+        correctIndex: 1,
+        explanation: 'Clarifying the root blocker lets you resolve genuine questions without pushy sales tactics.',
+      },
+    ],
+    extraQuizQuestions: [
+      {
+        id: 'sb-eq1',
+        question: 'In a value-first DM follow-up cadence, what should Day 3 focus on?',
+        options: [
+          'Sharing a concrete learner outcome or curriculum breakdown matched to their goal',
+          'Sending ten identical links in a row',
+          'Asking only for immediate payment without context',
+          'Ignoring prior conversation notes',
+        ],
+        correctIndex: 0,
+        explanation: 'Tailored proof and clear skill relevance keep prospects engaged and increase reply rates.',
+      },
+      {
+        id: 'sb-eq2',
+        question: 'How should pricing be framed during a high-ticket consultative call?',
+        options: [
+          'Before discovering what the buyer wants to learn',
+          'After connecting the curriculum deliverable directly to their target 90-day outcome',
+          'By guessing without mentioning pack benefits',
+          'Never discuss pricing clearly',
+        ],
+        correctIndex: 1,
+        explanation: 'Value-before-price framing demonstrates ROI clearly before discussing pack pricing.',
+      },
+      {
+        id: 'sb-eq3',
+        question: 'What keeps a B2B monthly retainer client long-term?',
+        options: [
+          'Clear scope, consistent weekly communication, and measurable monthly KPI reviews',
+          'Changing deliverables without agreement',
+          'Skipping onboarding expectations',
+          'Avoiding reporting metrics',
+        ],
+        correctIndex: 0,
+        explanation: 'Predictable scope and transparent KPI reporting build recurring client retention.',
       },
     ],
     resources: buildModuleResources(
@@ -809,18 +920,21 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
         question: 'Which HTTP status code properly indicates unauthorized access when Express auth middleware rejects a missing token?',
         options: ['200 OK', '401 Unauthorized', '404 Not Found', '500 Internal Server Error'],
         correctIndex: 1,
+        explanation: 'HTTP 401 Unauthorized signals missing or invalid authentication credentials.',
       },
       {
         id: 'fs-q2',
         question: 'In Express.js, what function passes control to the next route handler or error middleware?',
         options: ['res.forward()', 'next()', 'router.yield()', 'app.continue()'],
         correctIndex: 1,
+        explanation: 'Calling next() passes execution to the following middleware or route handler in the Express pipeline.',
       },
       {
         id: 'fs-q3',
         question: 'Which Express middleware parses incoming JSON request payloads into req.body?',
         options: ['express.static()', 'express.urlencoded()', 'express.json()', 'express.cors()'],
         correctIndex: 2,
+        explanation: 'express.json() parses JSON request bodies and populates req.body automatically.',
       },
       {
         id: 'fs-q4',
@@ -832,12 +946,47 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
           'To double server RAM usage',
         ],
         correctIndex: 1,
+        explanation: 'Parameterized queries separate user input from query syntax, preventing SQL/NoSQL injection.',
       },
       {
         id: 'fs-q5',
         question: 'What minimum score is required to pass an EduCash Milestone Quiz?',
         options: ['50%', '65%', '80%', '95%'],
         correctIndex: 2,
+        explanation: 'Learners need at least 80% on Milestone Quizzes to unlock full course certification.',
+      },
+    ],
+    extraQuizQuestions: [
+      {
+        id: 'fs-eq1',
+        question: 'Which HTTP status code indicates the user is authenticated but lacks permission for a resource (such as non-admin on /admin)?',
+        options: ['400 Bad Request', '403 Forbidden', '301 Moved Permanently', '204 No Content'],
+        correctIndex: 1,
+        explanation: '403 Forbidden tells the client the caller is authenticated but does not hold required permissions.',
+      },
+      {
+        id: 'fs-eq2',
+        question: 'Where should sensitive payment gateway secrets and API keys be stored in a web app?',
+        options: [
+          'Hardcoded inside frontend React components',
+          'In server-side environment variables accessed only by backend API routes',
+          'Inside public browser localStorage',
+          'In client URL query parameters',
+        ],
+        correctIndex: 1,
+        explanation: 'Only backend server code should read private API secrets via environment variables.',
+      },
+      {
+        id: 'fs-eq3',
+        question: 'Why do TypeScript interfaces improve React + Express full-stack codebases?',
+        options: [
+          'They catch payload shape mismatches at compile time before runtime bugs occur',
+          'They automatically double network speed',
+          'They disable browser caching',
+          'They remove the need for authentication',
+        ],
+        correctIndex: 0,
+        explanation: 'Shared TypeScript interfaces enforce consistent API request and response contracts.',
       },
     ],
     resources: buildModuleResources(
@@ -991,6 +1140,7 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
           'To increase ad spend limits',
         ],
         correctIndex: 1,
+        explanation: 'Passing the same eventID lets Meta merge browser and server signals into one accurate conversion.',
       },
       {
         id: 'dm-q2',
@@ -1002,6 +1152,45 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
           'The file name',
         ],
         correctIndex: 1,
+        explanation: 'The opening 3 seconds capture feed attention and decide whether viewers watch the core pitch.',
+      },
+      {
+        id: 'dm-q3',
+        question: 'Why should warm retargeting ad sets exclude users who converted in the last 30 days?',
+        options: [
+          'To avoid wasting ad budget showing acquisition ads to existing buyers',
+          'To lower pixel accuracy',
+          'To block organic traffic',
+          'To stop website SSL',
+        ],
+        correctIndex: 0,
+        explanation: 'Excluding recent buyers preserves budget for undecided prospects and keeps frequency healthy.',
+      },
+    ],
+    extraQuizQuestions: [
+      {
+        id: 'dm-eq1',
+        question: 'When testing new Meta Ads creatives, what is the cleanest structured workflow?',
+        options: [
+          'Test distinct 3-second hooks while holding the body offer steady so winners are clear',
+          'Change headline, landing page, budget, and audience all simultaneously',
+          'Turn off tracking pixels during launch',
+          'Only optimize for random clicks',
+        ],
+        correctIndex: 0,
+        explanation: 'Isolating the creative hook reveals which opening message drives qualified conversions.',
+      },
+      {
+        id: 'dm-eq2',
+        question: 'What is the primary metric for judging whether a cold traffic funnel is profitable?',
+        options: [
+          'Cost Per Verified Purchase & ROAS relative to pack margin',
+          'Number of emojis in the caption',
+          'Total font weight used on the banner',
+          'Desktop-only bounce color',
+        ],
+        correctIndex: 0,
+        explanation: 'ROAS and Cost Per Purchase measure true business profitability beyond vanity impressions.',
       },
     ],
     resources: buildModuleResources(
@@ -1151,12 +1340,52 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
           'It converts SVG to PNG',
         ],
         correctIndex: 1,
+        explanation: 'Auto-Layout mirrors CSS Flexbox behavior so buttons, cards, and lists adapt cleanly to content changes.',
       },
       {
         id: 'ux-q2',
         question: 'What WCAG AA minimum contrast ratio applies to standard body text?',
         options: ['1.5:1', '3.0:1', '4.5:1', '10:1'],
         correctIndex: 2,
+        explanation: 'WCAG AA specifies at least 4.5:1 contrast for readable regular body text.',
+      },
+      {
+        id: 'ux-q3',
+        question: 'Why are color and spacing tokenized via Figma Variables before developer handoff?',
+        options: [
+          'So designers and engineers reference consistent named tokens across dark/light themes',
+          'To increase raster image file sizes',
+          'To prevent responsive breakpoints',
+          'To hide typography hierarchy',
+        ],
+        correctIndex: 0,
+        explanation: 'Design tokens create a single shared language between Figma specs and Tailwind/CSS code.',
+      },
+    ],
+    extraQuizQuestions: [
+      {
+        id: 'ux-eq1',
+        question: 'Why should low-fidelity wireframing precede high-fidelity UI styling?',
+        options: [
+          'To validate information architecture and user flow before investing time in visual polish',
+          'To avoid user feedback entirely',
+          'To remove all navigation steps',
+          'Because colors cannot be changed in Figma',
+        ],
+        correctIndex: 0,
+        explanation: 'Validating layout hierarchy early catches flow friction quickly without costly visual rework.',
+      },
+      {
+        id: 'ux-eq2',
+        question: 'What makes a freelance UI/UX case study compelling to clients?',
+        options: [
+          'Clearly showing the problem, constraints, design iterations, and measurable user impact',
+          'Uploading unlabelled screenshots with zero context',
+          'Hiding responsive mobile screens',
+          'Using 12 unrelated display fonts',
+        ],
+        correctIndex: 0,
+        explanation: 'Clients hire problem-solvers; explaining design reasoning and business impact proves senior thinking.',
       },
     ],
     resources: buildModuleResources(
@@ -1305,12 +1534,52 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
           'Repeating one word ten times',
         ],
         correctIndex: 1,
+        explanation: 'Structured role, audience, format, and length constraints anchor outputs reliably.',
       },
       {
         id: 'ai-q2',
         question: 'What percentage score passes an EduCash Milestone Quiz?',
         options: ['50%', '70%', '80%', '90%'],
         correctIndex: 2,
+        explanation: '80% is the standard passing score required across all EduCash Milestone Quizzes.',
+      },
+      {
+        id: 'ai-q3',
+        question: 'In short-form educational reels, why are pattern interrupts added every 4–6 seconds?',
+        options: [
+          'To reset viewer attention and improve full watch retention',
+          'To make audio impossible to hear',
+          'To reduce video resolution',
+          'To skip caption accessibility',
+        ],
+        correctIndex: 0,
+        explanation: 'Visual angle shifts, B-roll, and crisp text overlays maintain attention cleanly.',
+      },
+    ],
+    extraQuizQuestions: [
+      {
+        id: 'ai-eq1',
+        question: 'When monetizing a personal brand on Instagram, what links reach to recurring revenue?',
+        options: [
+          'Consistent educational proof paired with a clear starter funnel or link-in-bio offer',
+          'Buying fake bot followers',
+          'Posting without a clear niche or audience',
+          'Disabling DMs and comments',
+        ],
+        correctIndex: 0,
+        explanation: 'Targeted educational content builds trust that converts naturally through a structured funnel.',
+      },
+      {
+        id: 'ai-eq2',
+        question: 'Why should AI-generated scripts always undergo human editing before recording?',
+        options: [
+          'To inject authentic personal voice, fact-check claims, and tighten pacing for spoken delivery',
+          'To add spelling errors',
+          'To remove the opening hook',
+          'To double filler words',
+        ],
+        correctIndex: 0,
+        explanation: 'Human voice and clarity separate high-trust creator content from generic AI text.',
       },
     ],
     resources: buildModuleResources(

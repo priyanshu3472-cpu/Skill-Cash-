@@ -54,17 +54,18 @@ service cloud.firestore {
         'withdrawalUnlocked', 'hasCompletedPurchase', 'createdAt', 'updatedAt'
       ])
       && data.keys().hasOnly([
-        'userId', 'fullName', 'firstName', 'email', 'phone',
+        'userId', 'fullName', 'firstName', 'email', 'phone', 'phoneVerified',
         'referralCode', 'referredBy', 'referredByCode', 'tierId',
         'totalReferrals', 'withdrawalUnlocked', 'hasCompletedPurchase',
         'paidOrderId', 'createdAt', 'updatedAt'
       ])
       && data.userId == uid
       && isValidId(data.userId)
-      && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80
+      && data.fullName is string && data.fullName.size() >= 3 && data.fullName.size() <= 80
       && data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 40
       && data.email is string && data.email.size() >= 5 && data.email.size() <= 120
       && data.phone is string && data.phone.size() >= 10 && data.phone.size() <= 20
+      && (!('phoneVerified' in data) || data.phoneVerified is bool)
       && isValidRefCode(data.referralCode)
       && (!('referredBy' in data) || data.referredBy == null || (data.referredBy is string && data.referredBy.size() <= 128))
       && (!('referredByCode' in data) || data.referredByCode == null || (data.referredByCode is string && data.referredByCode.size() <= 16))
@@ -154,7 +155,7 @@ service cloud.firestore {
       && data.keys().hasOnly([
         'id', 'userId', 'userName', 'amount', 'method',
         'upiId', 'bankAccountNumber', 'bankIfsc', 'bankHolderName',
-        'destinationLabel', 'status', 'transactionId', 'createdAt', 'updatedAt'
+        'destinationLabel', 'status', 'verificationStatus', 'holdReason', 'transactionId', 'createdAt', 'updatedAt'
       ])
       && data.id == withdrawalId
       && isValidId(data.id)
@@ -168,6 +169,8 @@ service cloud.firestore {
       && (!('bankHolderName' in data) || (data.bankHolderName is string && data.bankHolderName.size() <= 80))
       && data.destinationLabel is string && data.destinationLabel.size() >= 3 && data.destinationLabel.size() <= 120
       && data.status in ['Processing', 'Completed', 'Failed']
+      && (!('verificationStatus' in data) || data.verificationStatus in ['Verified', 'Pending Verification', 'Flagged', 'On Hold'])
+      && (!('holdReason' in data) || (data.holdReason is string && data.holdReason.size() <= 200))
       && data.transactionId is string && data.transactionId.size() >= 4 && data.transactionId.size() <= 64
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
@@ -175,12 +178,13 @@ service cloud.firestore {
 
     function isValidBroadcast(data, broadcastId) {
       return data.keys().hasAll(['id', 'tag', 'title', 'body', 'createdByUid', 'createdAt'])
-      && data.keys().hasOnly(['id', 'tag', 'title', 'body', 'createdByUid', 'createdAt'])
+      && data.keys().hasOnly(['id', 'tag', 'title', 'body', 'targetAudience', 'createdByUid', 'createdAt'])
       && data.id == broadcastId
       && isValidId(data.id)
       && data.tag in ['ANNOUNCEMENT', 'RESOURCE UPDATE', 'PAYOUT NOTICE']
       && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
       && data.body is string && data.body.size() >= 2 && data.body.size() <= 1500
+      && (!('targetAudience' in data) || (data.targetAudience is string && data.targetAudience.size() <= 80))
       && isValidId(data.createdByUid)
       && data.createdAt is timestamp;
     }
@@ -233,7 +237,7 @@ service cloud.firestore {
         'updatedByUid', 'createdAt', 'updatedAt'
       ])
       && data.keys().hasOnly([
-        'id', 'slotKey', 'category', 'courseId', 'title', 'description',
+        'id', 'slotKey', 'category', 'courseId', 'moduleId', 'moduleTitle', 'title', 'description',
         'kind', 'filename', 'url', 'sections', 'published',
         'updatedByUid', 'createdAt', 'updatedAt'
       ])
@@ -242,9 +246,11 @@ service cloud.firestore {
       && data.slotKey is string && data.slotKey.size() >= 2 && data.slotKey.size() <= 64
       && data.category in ['promo_brochure', 'promo_startup', 'promo_banners', 'promo_swipes', 'course_resource']
       && (!('courseId' in data) || (data.courseId is string && data.courseId.size() <= 64))
+      && (!('moduleId' in data) || (data.moduleId is string && data.moduleId.size() <= 64))
+      && (!('moduleTitle' in data) || (data.moduleTitle is string && data.moduleTitle.size() <= 140))
       && data.title is string && data.title.size() >= 2 && data.title.size() <= 140
       && (!('description' in data) || (data.description is string && data.description.size() <= 600))
-      && data.kind in ['pdf', 'banner', 'swipe', 'link']
+      && data.kind in ['pdf', 'banner', 'swipe', 'link', 'video']
       && (!('filename' in data) || (data.filename is string && data.filename.size() <= 140))
       && (!('url' in data) || (data.url is string && data.url.size() <= 600))
       && (!('sections' in data) || (
@@ -270,6 +276,95 @@ service cloud.firestore {
       && (!('refId' in data) || (data.refId is string && data.refId.size() <= 80))
       && data.read is bool
       && data.createdAt is timestamp;
+    }
+
+    function isValidAdminCourse(data, courseId) {
+      return data.keys().hasAll([
+        'id', 'title', 'tierNumber', 'minTierId', 'modulesCount', 'videosCount',
+        'published', 'aiQuizEnabled', 'aiQuizSessionsCount', 'updatedByUid', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'title', 'tierNumber', 'minTierId', 'modulesCount', 'videosCount',
+        'published', 'aiQuizEnabled', 'aiQuizSessionsCount', 'modulesSummary', 'updatedByUid', 'createdAt', 'updatedAt'
+      ])
+      && data.id == courseId
+      && isValidId(data.id)
+      && data.title is string && data.title.size() >= 2 && data.title.size() <= 140
+      && data.tierNumber is int && data.tierNumber >= 1 && data.tierNumber <= 5
+      && isValidTier(data.minTierId)
+      && data.modulesCount is int && data.modulesCount >= 1 && data.modulesCount <= 100
+      && data.videosCount is int && data.videosCount >= 1 && data.videosCount <= 500
+      && data.published is bool
+      && data.aiQuizEnabled is bool
+      && data.aiQuizSessionsCount is int && data.aiQuizSessionsCount >= 0 && data.aiQuizSessionsCount <= 1000000
+      && (!('modulesSummary' in data) || (
+        data.modulesSummary is list &&
+        data.modulesSummary.size() <= 30 &&
+        (data.modulesSummary.size() == 0 || (data.modulesSummary[0] is string && data.modulesSummary[0].size() <= 240))
+      ))
+      && isValidId(data.updatedByUid)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidBrandCampaign(data, campaignId) {
+      return data.keys().hasAll([
+        'id', 'partnerName', 'badgeLabel', 'adType', 'placement',
+        'clickRate', 'earningsInr', 'targetUrl', 'status', 'updatedByUid', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'partnerName', 'badgeLabel', 'adType', 'placement',
+        'clickRate', 'earningsInr', 'targetUrl', 'status', 'accentColor', 'updatedByUid', 'createdAt', 'updatedAt'
+      ])
+      && data.id == campaignId
+      && isValidId(data.id)
+      && data.partnerName is string && data.partnerName.size() >= 2 && data.partnerName.size() <= 120
+      && data.badgeLabel is string && data.badgeLabel.size() >= 2 && data.badgeLabel.size() <= 48
+      && data.adType in ['Banner Ad', 'Text & Video Ad', 'Sidebar Banner', 'Sponsored Link']
+      && data.placement in ['Student Dashboard & Course Sidebar', 'Payout Page & Affiliate Toolkit', 'Creative Toolkit Tab']
+      && data.clickRate is number && data.clickRate >= 0 && data.clickRate <= 100
+      && data.earningsInr is int && data.earningsInr >= 0 && data.earningsInr <= 100000000
+      && data.targetUrl is string && data.targetUrl.size() <= 600
+      && data.status in ['Active', 'Paused', 'Pending Approval']
+      && (!('accentColor' in data) || (data.accentColor is string && data.accentColor.size() <= 24))
+      && isValidId(data.updatedByUid)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidAffiliateOverride(data, userId) {
+      return data.keys().hasAll([
+        'userId', 'customDirectBonusPercent', 'customBonusInr', 'flagStatus', 'updatedByUid', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'userId', 'customDirectBonusPercent', 'customBonusInr', 'flagStatus', 'notes', 'updatedByUid', 'updatedAt'
+      ])
+      && data.userId == userId
+      && isValidId(data.userId)
+      && data.customDirectBonusPercent is int && data.customDirectBonusPercent >= 0 && data.customDirectBonusPercent <= 16
+      && data.customBonusInr is int && data.customBonusInr >= 0 && data.customBonusInr <= 100000
+      && data.flagStatus in ['Active', 'Flagged', 'Hold']
+      && (!('notes' in data) || (data.notes is string && data.notes.size() <= 300))
+      && isValidId(data.updatedByUid)
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminGlobalSettings(data) {
+      return data.keys().hasAll([
+        'aiAutoQuizEnabled', 'minWithdrawalInr', 'referralsRequiredToUnlock',
+        'passiveOverridePercent', 'updatedByUid', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'aiAutoQuizEnabled', 'minWithdrawalInr', 'referralsRequiredToUnlock',
+        'passiveOverridePercent', 'maintenanceBanner', 'updatedByUid', 'updatedAt'
+      ])
+      && data.aiAutoQuizEnabled is bool
+      && data.minWithdrawalInr is int && data.minWithdrawalInr >= 1 && data.minWithdrawalInr <= 50000
+      && data.referralsRequiredToUnlock is int && data.referralsRequiredToUnlock >= 1 && data.referralsRequiredToUnlock <= 10
+      && data.passiveOverridePercent is int && data.passiveOverridePercent >= 0 && data.passiveOverridePercent <= 10
+      && (!('maintenanceBanner' in data) || (data.maintenanceBanner is string && data.maintenanceBanner.size() <= 240))
+      && isValidId(data.updatedByUid)
+      && data.updatedAt is timestamp;
     }
 
     // =========================================================================
@@ -300,7 +395,7 @@ service cloud.firestore {
           isAdmin()
           || (
             isOwner(userId)
-            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'firstName', 'phone', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'firstName', 'phone', 'phoneVerified', 'updatedAt'])
           )
         );
       allow delete: if isAdmin();
@@ -527,6 +622,62 @@ service cloud.firestore {
         && isValidWithdrawalRequest(incoming(), withdrawalId)
         && incoming().userId == existing().userId
         && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    match /adminCourses/{courseId} {
+      allow get: if isSignedIn() && isValidId(courseId) && (isAdmin() || existing().published == true);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.published == true);
+      allow create: if isAdmin()
+        && isValidId(courseId)
+        && isValidAdminCourse(incoming(), courseId)
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(courseId)
+        && isValidAdminCourse(incoming(), courseId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    match /brandCampaigns/{campaignId} {
+      allow get: if isSignedIn() && isValidId(campaignId) && (isAdmin() || existing().status == 'Active');
+      allow list: if isSignedIn() && (isAdmin() || resource.data.status == 'Active');
+      allow create: if isAdmin()
+        && isValidId(campaignId)
+        && isValidBrandCampaign(incoming(), campaignId)
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(campaignId)
+        && isValidBrandCampaign(incoming(), campaignId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    match /affiliateOverrides/{userId} {
+      allow get: if isValidId(userId) && (isAdmin() || isOwner(userId));
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(userId)
+        && isValidAffiliateOverride(incoming(), userId)
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    match /adminSettings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(settingId)
+        && isValidAdminGlobalSettings(incoming())
+        && incoming().updatedByUid == request.auth.uid
         && incoming().updatedAt == request.time;
       allow delete: if isAdmin();
     }

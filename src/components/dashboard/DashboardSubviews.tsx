@@ -4,6 +4,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  FileText,
   Lock,
   LogOut,
   Play,
@@ -14,6 +15,7 @@ import {
   Unlock,
   Users,
 } from 'lucide-react';
+import { LegalTermsModal } from '../LegalTermsModal';
 import {
   COMMISSION_TIERS,
   evaluateUserProgression,
@@ -592,6 +594,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
 }) => {
   const [codeInput, setCodeInput] = useState('');
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [termsOpen, setTermsOpen] = useState(false);
 
   const handleBind = (e: React.FormEvent) => {
     e.preventDefault();
@@ -718,6 +721,14 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                 <span>Logout</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setTermsOpen(true)}
+              className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#0B0E14] border border-slate-200 dark:border-[#242E42] text-xs font-semibold text-slate-900 dark:text-white flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <FileText className="w-4 h-4 text-[#D4AF37]" />
+              <span>Terms &amp; Conditions</span>
+            </button>
           </div>
         </div>
       )}
@@ -728,6 +739,11 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
           Self-referrals ({user.referralCode}) and post-purchase referral edits are strictly blocked by EduCash attribution rules.
         </span>
       </div>
+
+      <LegalTermsModal
+        topic={termsOpen ? 'Terms & Conditions' : null}
+        onClose={() => setTermsOpen(false)}
+      />
     </div>
   );
 };

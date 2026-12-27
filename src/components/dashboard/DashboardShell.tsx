@@ -52,6 +52,7 @@ import {
   type CourseProgressState,
   type ModuleWatchRecord,
 } from '../../utils/learningWorkspace';
+import type { BrandCampaignRecord } from '../../utils/adminWorkspace';
 import { AdminPanelView } from './AdminPanelView';
 import {
   AffiliateDashboardView,
@@ -133,6 +134,9 @@ interface DashboardShellProps {
     published: boolean;
   }) => Promise<void>;
   onDeleteResource: (resourceId: string) => Promise<void>;
+  brandCampaigns?: BrandCampaignRecord[];
+  onOpenAdminWorkspace?: () => void;
+  defaultTabOverride?: DashboardTab;
 }
 
 const STORAGE_PROGRESS_KEY = 'educash_learning_progress_v1';
@@ -216,8 +220,21 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
   onSendSupportReply,
   onSaveResource,
   onDeleteResource,
+  brandCampaigns = [],
+  onOpenAdminWorkspace,
+  defaultTabOverride,
 }) => {
-  const [activeTab, setActiveTab] = useState<DashboardTab>('home');
+  const [activeTab, setActiveTab] = useState<DashboardTab>(isAdmin ? 'admin' : 'home');
+
+  useEffect(() => {
+    if (defaultTabOverride) {
+      setActiveTab(defaultTabOverride);
+      return;
+    }
+    if (isAdmin) {
+      setActiveTab('admin');
+    }
+  }, [isAdmin, user.userId, defaultTabOverride]);
   const [affiliateFocus, setAffiliateFocus] = useState<'tree' | 'promo' | null>(null);
   const [chatsInitialTab, setChatsInitialTab] = useState<'broadcast' | 'tickets'>('broadcast');
   const [profileSubScreen, setProfileSubScreen] = useState<ProfileSubScreen>('menu');
@@ -971,6 +988,7 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
               withdrawals={withdrawals}
               broadcasts={broadcasts}
               resources={resources}
+              brandCampaigns={brandCampaigns}
               focusSection={affiliateFocus}
               globalSearchQuery={searchQuery}
               onOpenChats={() => handleNavTab('chats')}
@@ -1018,7 +1036,10 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
                 setChatsInitialTab('tickets');
                 setActiveTab('chats');
               }}
-              onOpenAdmin={() => handleNavTab('admin')}
+              onOpenAdmin={() => {
+                if (onOpenAdminWorkspace) onOpenAdminWorkspace();
+                else handleNavTab('admin');
+              }}
               onLogout={onLogout}
             />
           )}

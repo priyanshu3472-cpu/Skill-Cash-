@@ -15,6 +15,8 @@ export interface WithdrawalRecord {
   bankHolderName?: string;
   destinationLabel: string;
   status: WithdrawalStatus;
+  verificationStatus?: 'Verified' | 'Pending Verification' | 'Flagged' | 'On Hold';
+  holdReason?: string;
   transactionId: string;
   createdAt: string;
 }
@@ -212,6 +214,7 @@ export interface UserAccount {
   withdrawalUnlocked: boolean;
   hasCompletedPurchase: boolean;
   paidOrderId?: string;
+  createdAt?: string;
 }
 
 export interface PurchaseOrderRecord {

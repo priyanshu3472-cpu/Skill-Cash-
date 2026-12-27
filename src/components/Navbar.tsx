@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { EduCashLogo } from './EduCashLogo';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface NavbarProps {
   onNavigateAuth: (mode: 'login' | 'signup') => void;
@@ -81,6 +82,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onNavigateAuth, onScrollToSectio
           <div className="hidden md:block h-5 w-px bg-white/15" aria-hidden="true" />
 
           <div className="flex items-center gap-3 shrink-0">
+            <PWAInstallButton variant="navbar" />
             <button
               type="button"
               onClick={() => onNavigateAuth('login')}
@@ -132,6 +134,12 @@ export const Navbar: React.FC<NavbarProps> = ({ onNavigateAuth, onScrollToSectio
           >
             Featured Courses
           </a>
+          <div className="pt-1">
+            <PWAInstallButton
+              variant="mobile-drawer"
+              onActionTaken={() => setMobileMenuOpen(false)}
+            />
+          </div>
         </div>
       )}
     </header>

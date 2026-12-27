@@ -2,8 +2,11 @@ import React, { useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  CheckCircle2,
+  Copy,
   Eye,
   EyeOff,
+  KeyRound,
   Lock,
   Mail,
   Phone,
@@ -13,18 +16,24 @@ import {
 import {
   createUserWithEmailAndPassword,
   sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
 } from 'firebase/auth';
 import { CINEMATIC_COURSES } from '../data/courses';
 import { auth, googleProvider } from '../lib/firebase';
+import { FOUNDER_ADMIN_EMAIL } from '../services/educashRealtime';
 import {
   COMMISSION_TIERS,
   formatWholeRupees,
   type TierId,
 } from '../utils/affiliateEngine';
 import {
+  normalizeFullName,
+  normalizeIndianPhone,
+  validateFullName,
+  validateIndianPhone,
   validateLoginForm,
   validateSignUpForm,
   type FieldErrors,
@@ -49,6 +58,8 @@ interface AuthPageProps {
   preselectedPackId?: string;
   initialReferralCode?: string;
   pendingGoogleUser?: PendingGoogleUser | null;
+  pendingAdminVerifyEmail?: string | null;
+  onAdminVerifiedRefresh?: () => Promise<boolean>;
   onBackHome: () => void;
   onSwitchMode: (mode: 'login' | 'signup') => void;
   onCompleteOnboarding: (params: {
@@ -72,24 +83,46 @@ const PACK_TO_TIER_ID: Record<string, TierId> = {
   'full-stack-web': 'premium',
 };
 
-function mapAuthError(err: unknown): string {
+function mapAuthError(err: unknown): { message: string; unauthorizedHost?: string } {
   const code = (err as { code?: string })?.code ?? '';
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
+  if (code === 'auth/unauthorized-domain') {
+    return {
+      message: `Google Sign-In is blocked because "${host || 'this domain'}" is not added under Firebase Authorized Domains yet. Add it in Firebase Console → Authentication → Settings → Authorized domains, OR log in below using Email & Password (works on all domains).`,
+      unauthorizedHost: host || undefined,
+    };
+  }
+  if (code === 'auth/popup-blocked' || code === 'auth/cancelled-popup-request') {
+    return {
+      message: 'Google Sign-In popup was blocked by your browser shields. Allow popups for this site or sign in using Email & Password below.',
+    };
+  }
   if (code === 'auth/popup-closed-by-user') {
-    return 'Google sign-in popup was closed. Please try again.';
+    return { message: 'Google sign-in popup was closed. Please try again.' };
   }
   if (code === 'auth/operation-not-allowed') {
-    return 'Email/password sign-in is disabled. Please use "Continue with Google".';
+    return { message: 'Email/password sign-in is disabled. Please use "Continue with Google".' };
   }
-  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
-    return 'Invalid email or password, or sign in using Google.';
+  if (
+    code === 'auth/invalid-credential' ||
+    code === 'auth/wrong-password' ||
+    code === 'auth/user-not-found'
+  ) {
+    return {
+      message:
+        'Invalid email or password. If you usually sign in with Google, click "Set / Forgot Password?" below or use Continue with Google.',
+    };
   }
   if (code === 'auth/email-already-in-use') {
-    return 'An account with this email already exists. Try Login or Google Sign-In.';
+    return { message: 'An account with this email already exists. Try Login or Google Sign-In.' };
+  }
+  if (code === 'auth/too-many-requests') {
+    return { message: 'Too many attempts. Please wait a minute and try again.' };
   }
   if (err instanceof Error && err.message) {
-    return err.message;
+    return { message: err.message };
   }
-  return 'Authentication failed. Please try again.';
+  return { message: 'Authentication failed. Please try again.' };
 }
 
 export const AuthPage: React.FC<AuthPageProps> = ({
@@ -97,6 +130,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   preselectedPackId,
   initialReferralCode,
   pendingGoogleUser = null,
+  pendingAdminVerifyEmail = null,
+  onAdminVerifiedRefresh,
   onBackHome,
   onSwitchMode,
   onCompleteOnboarding,
@@ -104,6 +139,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [unauthorizedHost, setUnauthorizedHost] = useState<string | null>(null);
+  const [copiedHost, setCopiedHost] = useState(false);
 
   const [loginValues, setLoginValues] = useState<LoginFormValues>({
     identifier: '',
@@ -122,7 +160,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const [signUpErrors, setSignUpErrors] = useState<FieldErrors<SignUpFormValues>>({});
 
   // Onboarding details when signed in with Google for the first time
-  const [onboardingName, setOnboardingName] = useState(pendingGoogleUser?.displayName ?? '');
+  const [onboardingName, setOnboardingName] = useState(() => {
+    const initial = normalizeFullName(pendingGoogleUser?.displayName ?? '');
+    return initial === 'EduCash Learner' ? '' : initial;
+  });
   const [onboardingPhone, setOnboardingPhone] = useState('');
   const [onboardingPackId, setOnboardingPackId] = useState<string>(
     preselectedPackId || CINEMATIC_COURSES[0].id,
@@ -130,6 +171,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const [onboardingReferral, setOnboardingReferral] = useState<string>(
     initialReferralCode ? normalizeReferralCode(initialReferralCode) : '',
   );
+  const [onboardingErrors, setOnboardingErrors] = useState<{ fullName?: string; phone?: string }>({});
 
   // Pending checkout submission waiting on FamGateway UPI confirmation
   const [checkoutDraft, setCheckoutDraft] = useState<{
@@ -143,14 +185,58 @@ export const AuthPage: React.FC<AuthPageProps> = ({
     uid?: string;
   } | null>(null);
 
+  const isFounderAdminIdentifier =
+    loginValues.identifier.trim().toLowerCase() === FOUNDER_ADMIN_EMAIL;
+
+  const setMappedError = (err: unknown) => {
+    const mapped = mapAuthError(err);
+    setAuthError(mapped.message);
+    setUnauthorizedHost(mapped.unauthorizedHost ?? null);
+  };
+
   const handleGoogleSignIn = async () => {
     setAuthError(null);
+    setAuthNotice(null);
+    setUnauthorizedHost(null);
     setAuthBusy(true);
     try {
       await signInWithPopup(auth, googleProvider);
-      // App.tsx's onAuthStateChanged listener handles routing to Dashboard or Google Onboarding
+      // App.tsx's onAuthStateChanged listener handles routing to Admin Panel, Dashboard, or Google Onboarding
     } catch (err) {
-      setAuthError(mapAuthError(err));
+      setMappedError(err);
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleCopyUnauthorizedHost = async () => {
+    if (!unauthorizedHost) return;
+    try {
+      await navigator.clipboard.writeText(unauthorizedHost);
+      setCopiedHost(true);
+      window.setTimeout(() => setCopiedHost(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSendPasswordReset = async () => {
+    setAuthError(null);
+    setAuthNotice(null);
+    setUnauthorizedHost(null);
+    const email = loginValues.identifier.trim();
+    if (!email || !email.includes('@')) {
+      setAuthError('Enter your Email Address above first, then click "Set / Forgot Password?".');
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      await sendPasswordResetEmail(auth, email);
+      setAuthNotice(
+        `Password setup/reset email sent to ${email}. Check Inbox or Spam, set your password, and click Login to Dashboard.`,
+      );
+    } catch (err) {
+      setMappedError(err);
     } finally {
       setAuthBusy(false);
     }
@@ -161,22 +247,30 @@ export const AuthPage: React.FC<AuthPageProps> = ({
     if (!pendingGoogleUser) return;
     setAuthError(null);
 
-    if (onboardingName.trim().length < 2) {
-      setAuthError('Enter your full name (minimum 2 characters).');
-      return;
-    }
-    if (!/^[6-9]\d{9}$/.test(onboardingPhone.trim())) {
-      setAuthError('Enter a valid 10-digit Indian mobile number.');
+    const normalizedName = normalizeFullName(onboardingName);
+    setOnboardingName(normalizedName);
+    const nameErr = validateFullName(normalizedName);
+    const cleanPhone = normalizeIndianPhone(onboardingPhone);
+    const phoneErr = validateIndianPhone(onboardingPhone);
+
+    const nextOnboardErrors: { fullName?: string; phone?: string } = {};
+    if (nameErr) nextOnboardErrors.fullName = nameErr;
+    if (phoneErr) nextOnboardErrors.phone = phoneErr;
+
+    setOnboardingErrors(nextOnboardErrors);
+    if (nextOnboardErrors.fullName || nextOnboardErrors.phone) {
+      setAuthError(nextOnboardErrors.fullName || nextOnboardErrors.phone || null);
       return;
     }
 
+    setOnboardingPhone(cleanPhone);
     const tierId = PACK_TO_TIER_ID[onboardingPackId] ?? 'startup';
     setCheckoutDraft({
       kind: 'google',
       packId: tierId,
-      fullName: onboardingName.trim(),
+      fullName: normalizedName,
       email: pendingGoogleUser.email,
-      phone: onboardingPhone.trim(),
+      phone: cleanPhone,
       referralCode: onboardingReferral.trim(),
       uid: pendingGoogleUser.uid,
     });
@@ -185,6 +279,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
+    setAuthNotice(null);
+    setUnauthorizedHost(null);
     const errs = validateLoginForm(loginValues);
     setLoginErrors(errs);
     if (Object.keys(errs).length > 0) return;
@@ -199,7 +295,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
     try {
       await signInWithEmailAndPassword(auth, identifier, loginValues.password);
     } catch (err) {
-      setAuthError(mapAuthError(err));
+      setMappedError(err);
     } finally {
       setAuthBusy(false);
     }
@@ -208,19 +304,28 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const handleSignUpSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
-    const errs = validateSignUpForm(signUpValues);
+    const normalizedName = normalizeFullName(signUpValues.fullName);
+    const cleanPhone = normalizeIndianPhone(signUpValues.phone);
+    const normalizedValues: SignUpFormValues = {
+      ...signUpValues,
+      fullName: normalizedName,
+      phone: cleanPhone,
+    };
+    setSignUpValues(normalizedValues);
+
+    const errs = validateSignUpForm(normalizedValues);
     setSignUpErrors(errs);
     if (Object.keys(errs).length > 0) return;
 
-    const tierId = PACK_TO_TIER_ID[signUpValues.packId] ?? 'startup';
+    const tierId = PACK_TO_TIER_ID[normalizedValues.packId] ?? 'startup';
     setCheckoutDraft({
       kind: 'email',
       packId: tierId,
-      fullName: signUpValues.fullName.trim(),
-      email: signUpValues.email.trim(),
-      phone: signUpValues.phone.trim(),
-      referralCode: signUpValues.referralCode.trim(),
-      password: signUpValues.password,
+      fullName: normalizedName,
+      email: normalizedValues.email.trim(),
+      phone: cleanPhone,
+      referralCode: normalizedValues.referralCode.trim(),
+      password: normalizedValues.password,
     });
   };
 
@@ -270,7 +375,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
       }
       setCheckoutDraft(null);
     } catch (err) {
-      setAuthError(mapAuthError(err));
+      setMappedError(err);
       setCheckoutDraft(null);
     } finally {
       setAuthBusy(false);
@@ -280,6 +385,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const switchMode = (nextMode: 'login' | 'signup') => {
     setShowPassword(false);
     setAuthError(null);
+    setAuthNotice(null);
+    setUnauthorizedHost(null);
     onSwitchMode(nextMode);
   };
 
@@ -314,7 +421,84 @@ export const AuthPage: React.FC<AuthPageProps> = ({
 
       <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-10 sm:py-14">
         <div className="w-full max-w-md rounded-2xl bg-[#121824]/95 border border-[#D4AF37]/35 shadow-[0_24px_60px_rgba(0,0,0,0.65)] p-6 sm:p-8">
-          {pendingGoogleUser ? (
+          {pendingAdminVerifyEmail ? (
+            <div className="space-y-4">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#F3DC8B] text-[11px] font-bold">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Founder Admin Verification</span>
+              </div>
+              <h1 className="text-2xl font-bold text-white tracking-tight">
+                Verify Admin Email
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                Admin email <span className="text-[#F3DC8B] font-semibold">{pendingAdminVerifyEmail}</span> is recognized, and requires email verification before entering the Admin Panel.
+              </p>
+
+              {authNotice && (
+                <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/35 px-3.5 py-2.5 text-xs text-emerald-300">
+                  {authNotice}
+                </div>
+              )}
+              {authError && (
+                <div className="rounded-xl bg-rose-500/10 border border-rose-500/35 px-3.5 py-2.5 text-xs text-rose-300">
+                  {authError}
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={async () => {
+                  setAuthError(null);
+                  setAuthNotice(null);
+                  setAuthBusy(true);
+                  try {
+                    const ok = onAdminVerifiedRefresh ? await onAdminVerifiedRefresh() : false;
+                    if (!ok) {
+                      setAuthError('Email is not verified yet. Open the verification link in your inbox, then click again.');
+                    }
+                  } catch (err) {
+                    setMappedError(err);
+                  } finally {
+                    setAuthBusy(false);
+                  }
+                }}
+                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E5B84B] text-[#0B0E14] font-bold text-sm cursor-pointer"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{authBusy ? 'Checking Verification...' : "I've Verified — Open Admin Panel"}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={async () => {
+                  if (!auth.currentUser) return;
+                  setAuthError(null);
+                  setAuthBusy(true);
+                  try {
+                    await sendEmailVerification(auth.currentUser);
+                    setAuthNotice(`Verification link sent to ${pendingAdminVerifyEmail}. Check Inbox or Spam.`);
+                  } catch (err) {
+                    setMappedError(err);
+                  } finally {
+                    setAuthBusy(false);
+                  }
+                }}
+                className="w-full px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-xs font-semibold text-white cursor-pointer"
+              >
+                Send Verification Link Again
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void signOut(auth)}
+                className="w-full text-center text-xs text-slate-400 hover:text-white pt-1 cursor-pointer"
+              >
+                Sign out / use Google Sign-In
+              </button>
+            </div>
+          ) : pendingGoogleUser ? (
             <div>
               <h1 className="text-2xl font-bold text-white tracking-tight">
                 Complete Enrollment
@@ -326,7 +510,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
               <form onSubmit={handleCompleteGoogleOnboarding} className="mt-5 space-y-3.5">
                 <div>
                   <label htmlFor="onboard-name" className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Full Name
+                    Full Name (First &amp; Last Name)
                   </label>
                   <div className="relative">
                     <User className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -334,44 +518,80 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                       id="onboard-name"
                       type="text"
                       value={onboardingName}
-                      onChange={(e) => setOnboardingName(e.target.value)}
-                      placeholder="Enter your full name"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setOnboardingName(val);
+                        if (onboardingErrors.fullName) {
+                          setOnboardingErrors((prev) => ({
+                            ...prev,
+                            fullName: validateFullName(val) ?? undefined,
+                          }));
+                        }
+                      }}
+                      onBlur={() => {
+                        const normalized = normalizeFullName(onboardingName);
+                        setOnboardingName(normalized);
+                        setOnboardingErrors((prev) => ({
+                          ...prev,
+                          fullName: validateFullName(normalized) ?? undefined,
+                        }));
+                      }}
+                      placeholder="e.g. Priya Sharma"
                       className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#0B0E14] border border-white/15 focus:border-[#D4AF37] focus:outline-none text-sm text-white"
                     />
                   </div>
+                  {onboardingErrors.fullName && (
+                    <p className="mt-1 text-xs text-rose-400">{onboardingErrors.fullName}</p>
+                  )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label htmlFor="onboard-phone" className="block text-xs font-semibold text-slate-300 mb-1.5">
-                      Mobile Number
-                    </label>
-                    <div className="relative">
-                      <Phone className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        id="onboard-phone"
-                        type="tel"
-                        value={onboardingPhone}
-                        onChange={(e) => setOnboardingPhone(e.target.value)}
-                        placeholder="9876543210"
-                        className="w-full pl-10 pr-3 py-2.5 rounded-xl bg-[#0B0E14] border border-white/15 focus:border-[#D4AF37] focus:outline-none text-sm text-white"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label htmlFor="onboard-referral" className="block text-xs font-semibold text-slate-300 mb-1.5">
-                      Referral Code (Optional)
-                    </label>
+                <div>
+                  <label htmlFor="onboard-phone" className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Mobile Number (10-digit)
+                  </label>
+                  <div className="relative">
+                    <Phone className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
-                      id="onboard-referral"
-                      type="text"
-                      value={onboardingReferral}
-                      onChange={(e) => setOnboardingReferral(e.target.value.toLowerCase())}
-                      placeholder="e.g. pri-7k9xm"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0E14] border border-white/15 focus:border-[#D4AF37] focus:outline-none text-sm text-white font-mono"
+                      id="onboard-phone"
+                      type="tel"
+                      maxLength={13}
+                      required
+                      value={onboardingPhone}
+                      onChange={(e) => {
+                        const nextVal = e.target.value;
+                        setOnboardingPhone(nextVal);
+                        if (onboardingErrors.phone) {
+                          setOnboardingErrors((prev) => ({
+                            ...prev,
+                            phone: validateIndianPhone(nextVal) ?? undefined,
+                          }));
+                        }
+                      }}
+                      onBlur={() => {
+                        const pErr = validateIndianPhone(onboardingPhone);
+                        setOnboardingErrors((prev) => ({ ...prev, phone: pErr ?? undefined }));
+                      }}
+                      placeholder="9876543210"
+                      className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#0B0E14] border border-white/15 focus:border-[#D4AF37] focus:outline-none text-sm text-white tabular-nums"
                     />
                   </div>
+                  {onboardingErrors.phone && (
+                    <p className="mt-1.5 text-xs text-rose-400">{onboardingErrors.phone}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label htmlFor="onboard-referral" className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Referral Code (Optional)
+                  </label>
+                  <input
+                    id="onboard-referral"
+                    type="text"
+                    value={onboardingReferral}
+                    onChange={(e) => setOnboardingReferral(e.target.value.toLowerCase())}
+                    placeholder="e.g. pri-7k9xm"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0E14] border border-white/15 focus:border-[#D4AF37] focus:outline-none text-sm text-white font-mono"
+                  />
                 </div>
 
                 <div>
@@ -484,9 +704,30 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 <div className="flex-1 border-t border-white/10" />
               </div>
 
+              {authNotice && (
+                <div className="mb-4 rounded-xl bg-emerald-500/10 border border-emerald-500/35 px-3.5 py-2.5 text-xs text-emerald-300">
+                  {authNotice}
+                </div>
+              )}
+
               {authError && (
-                <div className="mb-4 rounded-xl bg-rose-500/10 border border-rose-500/35 px-3.5 py-2.5 text-xs text-rose-300">
-                  {authError}
+                <div className="mb-4 rounded-xl bg-rose-500/10 border border-rose-500/35 px-3.5 py-2.5 text-xs text-rose-300 space-y-2">
+                  <p>{authError}</p>
+                  {unauthorizedHost && (
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-rose-500/20">
+                      <code className="text-[11px] font-mono text-rose-200 truncate">
+                        {unauthorizedHost}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyUnauthorizedHost()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white shrink-0 cursor-pointer"
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span>{copiedHost ? 'Copied' : 'Copy Domain'}</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -494,8 +735,17 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 <div>
                   <h1 className="text-xl font-bold text-white tracking-tight">Welcome back</h1>
                   <p className="mt-1 text-xs text-slate-400">
-                    Sign in to access your EduCash courses, affiliate panel, and live earnings.
+                    Sign in to access your EduCash courses, affiliate panel, or Founder Admin workspace.
                   </p>
+
+                  {isFounderAdminIdentifier && (
+                    <div className="mt-3 rounded-xl bg-[#D4AF37]/12 border border-[#D4AF37]/45 px-3.5 py-2.5 flex items-start gap-2.5">
+                      <ShieldCheck className="w-4 h-4 text-[#F3DC8B] shrink-0 mt-0.5" />
+                      <div className="text-[11px] text-[#F3DC8B] leading-relaxed">
+                        <span className="font-bold">Founder Admin Email Recognized:</span> Verify with your password or Continue with Google to open the Admin Panel directly.
+                      </div>
+                    </div>
+                  )}
 
                   <form onSubmit={handleLoginSubmit} noValidate className="mt-4 space-y-3.5">
                     <div>
@@ -522,9 +772,20 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     </div>
 
                     <div>
-                      <label htmlFor="login-password" className="block text-xs font-semibold text-slate-300 mb-1.5">
-                        Password
-                      </label>
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <label htmlFor="login-password" className="block text-xs font-semibold text-slate-300">
+                          Password
+                        </label>
+                        <button
+                          type="button"
+                          disabled={authBusy}
+                          onClick={() => void handleSendPasswordReset()}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#F3DC8B] hover:underline cursor-pointer"
+                        >
+                          <KeyRound className="w-3 h-3" />
+                          <span>Set / Forgot Password?</span>
+                        </button>
+                      </div>
                       <div className="relative">
                         <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
@@ -557,21 +818,38 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                       disabled={authBusy}
                       className="w-full mt-2 inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E5B84B] text-[#0B0E14] font-bold text-sm transition-all cursor-pointer"
                     >
-                      <span>Login to Dashboard</span>
+                      <span>
+                        {isFounderAdminIdentifier ? 'Verify & Open Admin Panel' : 'Login to Dashboard'}
+                      </span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
                   </form>
 
-                  <p className="mt-5 text-center text-xs text-slate-400">
-                    New to EduCash?{' '}
+                  <div className="mt-4 pt-3.5 border-t border-white/[0.08] flex flex-col items-center gap-2 text-xs text-slate-400">
                     <button
                       type="button"
-                      onClick={() => switchMode('signup')}
-                      className="text-[#F3DC8B] hover:underline font-semibold cursor-pointer"
+                      onClick={() => {
+                        setAuthError(null);
+                        setAuthNotice(null);
+                        setLoginErrors({});
+                        setLoginValues((prev) => ({ ...prev, identifier: FOUNDER_ADMIN_EMAIL }));
+                      }}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#F3DC8B] hover:underline cursor-pointer"
                     >
-                      Create an account
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>Admin Login ({FOUNDER_ADMIN_EMAIL})</span>
                     </button>
-                  </p>
+                    <p>
+                      New to EduCash?{' '}
+                      <button
+                        type="button"
+                        onClick={() => switchMode('signup')}
+                        className="text-[#F3DC8B] hover:underline font-semibold cursor-pointer"
+                      >
+                        Create an account
+                      </button>
+                    </p>
+                  </div>
                 </div>
               ) : (
                 <div>
@@ -583,7 +861,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                   <form onSubmit={handleSignUpSubmit} noValidate className="mt-4 space-y-3">
                     <div>
                       <label htmlFor="signup-name" className="block text-xs font-semibold text-slate-300 mb-1.5">
-                        Full Name
+                        Full Name (First &amp; Last Name)
                       </label>
                       <div className="relative">
                         <User className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -592,10 +870,21 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                           type="text"
                           value={signUpValues.fullName}
                           onChange={(e) => {
-                            setSignUpValues({ ...signUpValues, fullName: e.target.value });
-                            if (signUpErrors.fullName) setSignUpErrors({ ...signUpErrors, fullName: undefined });
+                            const val = e.target.value;
+                            setSignUpValues({ ...signUpValues, fullName: val });
+                            if (signUpErrors.fullName) {
+                              setSignUpErrors({ ...signUpErrors, fullName: validateFullName(val) ?? undefined });
+                            }
                           }}
-                          placeholder="Enter your full name"
+                          onBlur={() => {
+                            const normalized = normalizeFullName(signUpValues.fullName);
+                            setSignUpValues((prev) => ({ ...prev, fullName: normalized }));
+                            setSignUpErrors((prev) => ({
+                              ...prev,
+                              fullName: validateFullName(normalized) ?? undefined,
+                            }));
+                          }}
+                          placeholder="e.g. Priya Sharma (min 3 characters)"
                           className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#0B0E14] border border-white/15 focus:border-[#D4AF37] focus:outline-none text-sm text-white placeholder:text-slate-600"
                         />
                       </div>
@@ -606,7 +895,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
 
                     <div>
                       <label htmlFor="signup-email" className="block text-xs font-semibold text-slate-300 mb-1.5">
-                        Email Address
+                        Email Address (Used for Login)
                       </label>
                       <div className="relative">
                         <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -627,48 +916,58 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                       )}
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label htmlFor="signup-phone" className="block text-xs font-semibold text-slate-300 mb-1.5">
-                          Mobile Number
-                        </label>
-                        <div className="relative">
-                          <Phone className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                          <input
-                            id="signup-phone"
-                            type="tel"
-                            value={signUpValues.phone}
-                            onChange={(e) => {
-                              setSignUpValues({ ...signUpValues, phone: e.target.value });
-                              if (signUpErrors.phone) setSignUpErrors({ ...signUpErrors, phone: undefined });
-                            }}
-                            placeholder="9876543210"
-                            className="w-full pl-10 pr-3 py-2.5 rounded-xl bg-[#0B0E14] border border-white/15 focus:border-[#D4AF37] focus:outline-none text-sm text-white placeholder:text-slate-600"
-                          />
-                        </div>
-                        {signUpErrors.phone && (
-                          <p className="mt-1 text-xs text-rose-400">{signUpErrors.phone}</p>
-                        )}
-                      </div>
-
-                      <div>
-                        <label htmlFor="signup-referral" className="block text-xs font-semibold text-slate-300 mb-1.5">
-                          Referral Code (Optional)
-                        </label>
+                    <div>
+                      <label htmlFor="signup-phone" className="block text-xs font-semibold text-slate-300 mb-1.5">
+                        Mobile Number (10-digit)
+                      </label>
+                      <div className="relative">
+                        <Phone className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
-                          id="signup-referral"
-                          type="text"
-                          value={signUpValues.referralCode}
-                          onChange={(e) =>
-                            setSignUpValues({
-                              ...signUpValues,
-                              referralCode: e.target.value.toLowerCase(),
-                            })
-                          }
-                          placeholder="e.g. pri-7k9xm"
-                          className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0E14] border border-white/15 focus:border-[#D4AF37] focus:outline-none text-sm text-white placeholder:text-slate-600 font-mono"
+                          id="signup-phone"
+                          type="tel"
+                          maxLength={13}
+                          required
+                          value={signUpValues.phone}
+                          onChange={(e) => {
+                            const nextVal = e.target.value;
+                            setSignUpValues({ ...signUpValues, phone: nextVal });
+                            if (signUpErrors.phone) {
+                              setSignUpErrors({
+                                ...signUpErrors,
+                                phone: validateIndianPhone(nextVal) ?? undefined,
+                              });
+                            }
+                          }}
+                          onBlur={() => {
+                            const pErr = validateIndianPhone(signUpValues.phone);
+                            setSignUpErrors((prev) => ({ ...prev, phone: pErr ?? undefined }));
+                          }}
+                          placeholder="9876543210"
+                          className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#0B0E14] border border-white/15 focus:border-[#D4AF37] focus:outline-none text-sm text-white placeholder:text-slate-600 tabular-nums"
                         />
                       </div>
+                      {signUpErrors.phone && (
+                        <p className="mt-1 text-xs text-rose-400">{signUpErrors.phone}</p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label htmlFor="signup-referral" className="block text-xs font-semibold text-slate-300 mb-1.5">
+                        Referral Code (Optional)
+                      </label>
+                      <input
+                        id="signup-referral"
+                        type="text"
+                        value={signUpValues.referralCode}
+                        onChange={(e) =>
+                          setSignUpValues({
+                            ...signUpValues,
+                            referralCode: e.target.value.toLowerCase(),
+                          })
+                        }
+                        placeholder="e.g. pri-7k9xm"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0E14] border border-white/15 focus:border-[#D4AF37] focus:outline-none text-sm text-white placeholder:text-slate-600 font-mono"
+                      />
                     </div>
 
                     <div>

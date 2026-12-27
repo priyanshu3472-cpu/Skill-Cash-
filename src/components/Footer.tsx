@@ -1,5 +1,6 @@
 import React from 'react';
 import { EduCashLogo } from './EduCashLogo';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface FooterProps {
   onOpenLegalNotice: (topic: string) => void;
@@ -28,6 +29,7 @@ export const Footer: React.FC<FooterProps> = ({ onOpenLegalNotice }) => {
               )}
             </React.Fragment>
           ))}
+          <PWAInstallButton variant="footer" />
         </nav>
 
         <EduCashLogo size="sm" />

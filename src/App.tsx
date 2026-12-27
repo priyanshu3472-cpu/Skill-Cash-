@@ -1,20 +1,25 @@
 import { useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
-import { X } from 'lucide-react';
 import { AuthPage, type PendingGoogleUser } from './components/AuthPage';
 import { CertificateVerifyPage } from './components/CertificateVerifyPage';
 import { CinematicCourseShowcase } from './components/CinematicCourseShowcase';
 import { FeaturedCoursesSection } from './components/FeaturedCoursesSection';
 import { Footer } from './components/Footer';
 import { HeroSection } from './components/HeroSection';
+import { LegalTermsModal } from './components/LegalTermsModal';
 import { Navbar } from './components/Navbar';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { DashboardShell } from './components/dashboard/DashboardShell';
+import { AdminWorkspace } from './components/admin/AdminWorkspace';
 import { auth, testFirestoreConnection } from './lib/firebase';
 import {
+  FOUNDER_ADMIN_EMAIL,
   checkIsAdminUser,
   completeUserOnboarding,
   createSupportTicket,
   createWithdrawalRequest,
+  deleteAdminCourse,
+  deleteBrandCampaign,
   deleteBroadcast,
   deleteHubResource,
   fetchUserProfile,
@@ -22,8 +27,17 @@ import {
   markNotificationRead,
   publishBroadcast,
   sanitizeFirestoreId,
+  saveAdminCourse,
+  saveAdminSettings,
+  saveAffiliateOverride,
+  saveBrandCampaign,
   saveHubResource,
   sendTicketMessage,
+  subscribeToAdminCourses,
+  subscribeToAdminSettings,
+  subscribeToAffiliateOverrides,
+  subscribeToAllUsersAdmin,
+  subscribeToBrandCampaigns,
   subscribeToBroadcasts,
   subscribeToResources,
   subscribeToSupportTickets,
@@ -65,6 +79,22 @@ import {
   extractReferralFromLocation,
   readPendingReferralCode,
 } from './utils/referralAttribution';
+import {
+  DEFAULT_ADMIN_SETTINGS,
+  buildFallbackPracticeQuiz,
+  getSandboxSeedCampaigns,
+  getSandboxSeedCourses,
+  getSandboxSeedUsers,
+  resolveAuthorizedRoute,
+  type AdminCourseRecord,
+  type AdminGlobalSettings,
+  type AdminSectionId,
+  type AffiliateOverrideRecord,
+  type BrandAdPlacement,
+  type BrandAdType,
+  type BrandCampaignRecord,
+  type BrandCampaignStatus,
+} from './utils/adminWorkspace';
 
 type ActiveView = 'landing' | 'login' | 'signup' | 'dashboard';
 
@@ -107,24 +137,198 @@ export default function App() {
   const [authReady, setAuthReady] = useState<boolean>(autostart);
   const [isSandboxMode, setIsSandboxMode] = useState<boolean>(autostart);
   const [isAdmin, setIsAdmin] = useState<boolean>(autostartAdmin);
+  const [forceStudentView, setForceStudentView] = useState<boolean>(false);
   const [pendingGoogleUser, setPendingGoogleUser] = useState<PendingGoogleUser | null>(null);
+  const [pendingAdminVerifyEmail, setPendingAdminVerifyEmail] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(
-    autostart ? SANDBOX_EMPTY_USER : null,
+    autostart
+      ? autostartAdmin
+        ? {
+            ...SANDBOX_EMPTY_USER,
+            userId: 'admin-founder-01',
+            fullName: 'Priyanshu Raj',
+            firstName: 'Priyanshu',
+            email: FOUNDER_ADMIN_EMAIL,
+            tierId: 'premium',
+            withdrawalUnlocked: true,
+          }
+        : SANDBOX_EMPTY_USER
+      : null,
   );
   const [activeView, setActiveView] = useState<ActiveView>(
     autostart ? 'dashboard' : 'landing',
   );
 
-  // Live Firestore / Sandbox collections (start 100% empty — ZERO dummy data)
+  // Live Firestore / Sandbox collections
   const [orders, setOrders] = useState<PurchaseOrderRecord[]>([]);
   const [referrals, setReferrals] = useState<ReferralEventRecord[]>([]);
-  const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>([]);
-  const [broadcasts, setBroadcasts] = useState<BroadcastItem[]>([]);
-  const [tickets, setTickets] = useState<SupportTicketItem[]>([]);
-  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
+  const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() =>
+    autostartAdmin
+      ? [
+          {
+            id: 'wd-demo-1',
+            userId: 'usr-aarav-01',
+            userName: 'Aarav Sharma',
+            amount: 42500,
+            method: 'UPI',
+            upiId: 'aarav@okicici',
+            destinationLabel: 'UPI (aarav@okicici)',
+            status: 'Processing',
+            verificationStatus: 'Pending Verification',
+            transactionId: 'EC88421A',
+            createdAt: new Date(Date.now() - 1800_000).toISOString(),
+          },
+          {
+            id: 'wd-demo-2',
+            userId: 'usr-rohan-03',
+            userName: 'Rohan Das',
+            amount: 100000,
+            method: 'Bank Transfer',
+            destinationLabel: 'Bank IMPS (••••4412 • HDFC0001234)',
+            status: 'Processing',
+            verificationStatus: 'Verified',
+            transactionId: 'EC99124B',
+            createdAt: new Date(Date.now() - 7200_000).toISOString(),
+          },
+        ]
+      : [],
+  );
+  const [broadcasts, setBroadcasts] = useState<BroadcastItem[]>(() =>
+    autostartAdmin
+      ? [
+          {
+            id: 'bcast-demo-1',
+            tag: 'PAYOUT NOTICE',
+            title: 'Year-End 15% Passive Bonus Notice',
+            body: 'All active Tier 2–5 affiliates qualify for accelerated IMPS settlements this week.',
+            targetAudience: 'All Affiliates',
+            createdByUid: 'admin-founder-01',
+            createdAtIso: new Date(Date.now() - 2 * 3600_000).toISOString(),
+          },
+          {
+            id: 'bcast-demo-2',
+            tag: 'ANNOUNCEMENT',
+            title: 'New Masterclass Live',
+            body: 'High-Ticket Closing Masterclass curriculum updates are scheduled for rollout.',
+            targetAudience: 'Tier 4 & 5',
+            createdByUid: 'admin-founder-01',
+            createdAtIso: new Date(Date.now() - 5 * 3600_000).toISOString(),
+          },
+        ]
+      : [],
+  );
+  const [tickets, setTickets] = useState<SupportTicketItem[]>(() =>
+    autostartAdmin
+      ? [
+          {
+            id: 'tk-demo-1',
+            ticketCode: '#TK-4910EC',
+            userId: 'usr-aarav-01',
+            userName: 'Rahul Verma',
+            category: 'Affiliate Payout',
+            subject: 'Issue with UPI payout',
+            description: 'Checking settlement ETA for my approved UPI payout request.',
+            status: 'Submitted',
+            priority: 'High',
+            assignedLabel: 'Queued for Support Team',
+            lastMessagePreview: 'Issue with UPI payout',
+            createdAtIso: new Date(Date.now() - 3 * 60_000).toISOString(),
+            updatedAtIso: new Date(Date.now() - 3 * 60_000).toISOString(),
+          },
+          {
+            id: 'tk-demo-2',
+            ticketCode: '#TK-4911EC',
+            userId: 'usr-sneha-04',
+            userName: 'Nitya Singh',
+            category: 'Course Access',
+            subject: 'Pack upgrade issue',
+            description: 'Upgraded to Growth Pack and waiting for Tier 2 modules.',
+            status: 'Submitted',
+            priority: 'Normal',
+            assignedLabel: 'Queued for Support Team',
+            lastMessagePreview: 'Pack upgrade issue',
+            createdAtIso: new Date(Date.now() - 15 * 60_000).toISOString(),
+            updatedAtIso: new Date(Date.now() - 15 * 60_000).toISOString(),
+          },
+          {
+            id: 'tk-demo-3',
+            ticketCode: '#TK-4912EC',
+            userId: 'usr-priya-02',
+            userName: 'Ankit Das',
+            category: 'Technical/Other',
+            subject: 'Quiz access issue',
+            description: 'Unable to open practice quiz module 2 on mobile browser.',
+            status: 'In Progress',
+            priority: 'Normal',
+            assignedLabel: 'Assigned to Support Specialist',
+            lastMessagePreview: 'Quiz access issue',
+            createdAtIso: new Date(Date.now() - 45 * 60_000).toISOString(),
+            updatedAtIso: new Date(Date.now() - 45 * 60_000).toISOString(),
+          },
+        ]
+      : [],
+  );
+  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(
+    autostartAdmin ? 'tk-demo-1' : null,
+  );
   const [ticketMessagesById, setTicketMessagesById] = useState<Record<string, TicketMessageItem[]>>({});
-  const [resources, setResources] = useState<HubResourceItem[]>([]);
+  const [resources, setResources] = useState<HubResourceItem[]>(() =>
+    autostart
+      ? [
+          {
+            id: 'res-seed-fswd-1',
+            slotKey: 'course_resource_fswd_m1',
+            category: 'course_resource',
+            courseId: 'full-stack-web',
+            moduleId: 'fswd-mod-1',
+            moduleTitle: 'Module 1: Setup & Architecture Foundations',
+            title: 'Production Architecture Diagram & Setup Template',
+            description: 'Reference starter architecture & Express proxy checklist.',
+            kind: 'pdf',
+            filename: 'fswd-module-1-architecture.pdf',
+            url: 'https://github.com/educash-academy/fullstack-saas-starter',
+            sections: [
+              'EduCash Full Stack Architecture Guide',
+              'Verify server-side proxy endpoints before production deployment.',
+            ],
+            published: true,
+            updatedByUid: 'admin-founder-01',
+            createdAtIso: new Date(Date.now() - 86400_000).toISOString(),
+            updatedAtIso: new Date(Date.now() - 86400_000).toISOString(),
+          },
+          {
+            id: 'res-seed-dm-1',
+            slotKey: 'course_resource_dm_m1',
+            category: 'course_resource',
+            courseId: 'digital-marketing',
+            moduleId: 'dm-mod-1',
+            moduleTitle: 'Module 1: Digital Funnels & Niche Clarity',
+            title: 'D2C Ad Hook & Funnel Walkthrough Video',
+            description: 'Short breakdown video on ICP funnel hooks and conversion tracking.',
+            kind: 'video',
+            url: 'https://www.youtube.com/watch?v=eIho2S0ZahI',
+            published: true,
+            updatedByUid: 'admin-founder-01',
+            createdAtIso: new Date(Date.now() - 43200_000).toISOString(),
+            updatedAtIso: new Date(Date.now() - 43200_000).toISOString(),
+          },
+        ]
+      : [],
+  );
   const [notifications, setNotifications] = useState<UserNotificationItem[]>([]);
+
+  // Admin Workspace collections
+  const [adminUsersList, setAdminUsersList] = useState<UserAccount[]>(() =>
+    autostartAdmin ? getSandboxSeedUsers() : [],
+  );
+  const [adminCourses, setAdminCourses] = useState<AdminCourseRecord[]>(() =>
+    autostartAdmin ? getSandboxSeedCourses() : [],
+  );
+  const [brandCampaigns, setBrandCampaigns] = useState<BrandCampaignRecord[]>(() =>
+    autostartAdmin ? getSandboxSeedCampaigns() : [],
+  );
+  const [affiliateOverrides, setAffiliateOverrides] = useState<Record<string, AffiliateOverrideRecord>>({});
+  const [adminSettings, setAdminSettings] = useState<AdminGlobalSettings>(DEFAULT_ADMIN_SETTINGS);
 
   const [courses, setCourses] = useState<DashboardCourse[]>(DASHBOARD_COURSES);
   const [activeSlide, setActiveSlide] = useState(0);
@@ -166,6 +370,7 @@ export default function App() {
         if (!autostart) {
           setCurrentUser(null);
           setPendingGoogleUser(null);
+          setPendingAdminVerifyEmail(null);
           setIsAdmin(false);
           setIsSandboxMode(false);
           setOrders([]);
@@ -183,17 +388,51 @@ export default function App() {
 
       setIsSandboxMode(false);
       const [adminFlag, profile] = await Promise.all([
-        checkIsAdminUser(fbUser.uid, fbUser.email),
+        checkIsAdminUser(fbUser.uid, fbUser.email, fbUser.emailVerified),
         fetchUserProfile(fbUser.uid),
       ]);
       setIsAdmin(adminFlag);
 
-      if (profile && profile.hasCompletedPurchase) {
+      if (adminFlag) {
+        const displayName = profile?.fullName || fbUser.displayName || 'Priyanshu Raj';
+        const firstName = (displayName.split(/\s+/)[0] || 'Priyanshu').slice(0, 40);
+        const adminAccount: UserAccount =
+          profile ?? {
+            userId: fbUser.uid,
+            fullName: displayName,
+            firstName,
+            email: fbUser.email || FOUNDER_ADMIN_EMAIL,
+            phone: '9999999999',
+            referralCode: 'pri-adm01',
+            referredBy: null,
+            tierId: 'premium',
+            totalReferrals: 0,
+            withdrawalUnlocked: true,
+            hasCompletedPurchase: true,
+            createdAt: new Date().toISOString(),
+          };
+        setForceStudentView(false);
+        setCurrentUser(adminAccount);
+        setPendingGoogleUser(null);
+        setPendingAdminVerifyEmail(null);
+        setActiveView('dashboard');
+      } else if (
+        fbUser.email &&
+        fbUser.email.trim().toLowerCase() === FOUNDER_ADMIN_EMAIL &&
+        !fbUser.emailVerified
+      ) {
+        setCurrentUser(null);
+        setPendingGoogleUser(null);
+        setPendingAdminVerifyEmail(fbUser.email);
+        setActiveView('login');
+      } else if (profile && profile.hasCompletedPurchase) {
         setCurrentUser(profile);
         setPendingGoogleUser(null);
+        setPendingAdminVerifyEmail(null);
         setActiveView('dashboard');
       } else {
         setCurrentUser(null);
+        setPendingAdminVerifyEmail(null);
         setPendingGoogleUser({
           uid: fbUser.uid,
           displayName: profile?.fullName || fbUser.displayName || 'EduCash Learner',
@@ -212,7 +451,7 @@ export default function App() {
     if (isSandboxMode || !currentUser || !auth.currentUser) return;
 
     const uid = currentUser.userId;
-    const unsubs = [
+      const unsubs = [
       subscribeToBroadcasts(isAdmin, setBroadcasts),
       subscribeToSupportTickets(uid, isAdmin, (list) => {
         setTickets(list);
@@ -223,7 +462,17 @@ export default function App() {
       subscribeToUserOrders(uid, isAdmin, setOrders),
       subscribeToUserWithdrawals(uid, isAdmin, setWithdrawals),
       subscribeToUserNotifications(uid, setNotifications),
+      subscribeToAdminCourses(isAdmin, setAdminCourses),
+      subscribeToBrandCampaigns(isAdmin, setBrandCampaigns),
+      subscribeToAdminSettings(setAdminSettings),
     ];
+
+    if (isAdmin) {
+      unsubs.push(
+        subscribeToAllUsersAdmin(setAdminUsersList),
+        subscribeToAffiliateOverrides(setAffiliateOverrides),
+      );
+    }
 
     return () => {
       unsubs.forEach((fn) => fn());
@@ -238,22 +487,48 @@ export default function App() {
     });
   }, [isSandboxMode, currentUser?.userId, selectedTicketId]);
 
-  const navigateToPath = (nextPath: string) => {
+  const navigateToPath = (nextPath: string, replace = false) => {
     if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
-      window.history.pushState({}, '', nextPath);
+      if (replace) {
+        window.history.replaceState({}, '', `${nextPath}${window.location.search}`);
+      } else {
+        window.history.pushState({}, '', `${nextPath}${window.location.search}`);
+      }
     }
     setPathname(nextPath);
     window.scrollTo({ top: 0 });
   };
 
+  // Strict Role-Based /admin/* Route Guard
+  const routeDecision = resolveAuthorizedRoute({
+    pathname,
+    isSignedIn: Boolean(currentUser),
+    isAdmin: isAdmin && !forceStudentView,
+  });
+
+  useEffect(() => {
+    if (!authReady) return;
+    if (pathname.startsWith('/verify')) return;
+    if (!isAdmin && /^\/admin(\/|$)/i.test(pathname) && activeView === 'dashboard') {
+      setActiveView('landing');
+    }
+    if (routeDecision.redirectTo && routeDecision.redirectTo !== pathname) {
+      navigateToPath(routeDecision.redirectTo, true);
+    }
+  }, [authReady, pathname, routeDecision.redirectTo, isAdmin, activeView]);
+
   useEffect(() => {
     const root = document.documentElement;
+    if ((isAdmin && !forceStudentView && activeView === 'dashboard') || pathname.startsWith('/admin')) {
+      root.classList.remove('dark');
+      return;
+    }
     if (activeView !== 'dashboard' || theme === 'dark') {
       root.classList.add('dark');
     } else {
       root.classList.remove('dark');
     }
-  }, [activeView, theme]);
+  }, [activeView, theme, isAdmin, forceStudentView, pathname]);
 
   useEffect(() => {
     try {
@@ -438,13 +713,26 @@ export default function App() {
   const handleUpdateWithdrawalStatus = async (
     withdrawalId: string,
     status: WithdrawalStatus,
+    options?: {
+      verificationStatus?: 'Verified' | 'Pending Verification' | 'Flagged' | 'On Hold';
+      holdReason?: string;
+    },
   ) => {
     if (!isSandboxMode && auth.currentUser) {
-      await updateWithdrawalStatus(withdrawalId, status);
+      await updateWithdrawalStatus(withdrawalId, status, options);
       return;
     }
     setWithdrawals((prev) =>
-      prev.map((w) => (w.id === withdrawalId ? { ...w, status } : w)),
+      prev.map((w) =>
+        w.id === withdrawalId
+          ? {
+              ...w,
+              status,
+              verificationStatus: options?.verificationStatus ?? w.verificationStatus,
+              holdReason: options?.holdReason ?? w.holdReason,
+            }
+          : w,
+      ),
     );
   };
 
@@ -559,6 +847,7 @@ export default function App() {
     tag: BroadcastTag;
     title: string;
     body: string;
+    targetAudience?: string;
   }) => {
     if (!currentUser) return;
     if (!isSandboxMode && auth.currentUser) {
@@ -570,6 +859,7 @@ export default function App() {
       tag: bParams.tag,
       title: bParams.title.trim(),
       body: bParams.body.trim(),
+      targetAudience: bParams.targetAudience || 'All Affiliates',
       createdByUid: currentUser.userId,
       createdAtIso: new Date().toISOString(),
     };
@@ -667,9 +957,11 @@ export default function App() {
     slotKey: string;
     category: ResourceCategory;
     courseId?: string;
+    moduleId?: string;
+    moduleTitle?: string;
     title: string;
     description?: string;
-    kind: 'pdf' | 'banner' | 'swipe' | 'link';
+    kind: 'pdf' | 'banner' | 'swipe' | 'link' | 'video';
     filename?: string;
     url?: string;
     sections?: string[];
@@ -687,6 +979,8 @@ export default function App() {
       slotKey: rParams.slotKey,
       category: rParams.category,
       courseId: rParams.courseId,
+      moduleId: rParams.moduleId,
+      moduleTitle: rParams.moduleTitle,
       title: rParams.title,
       description: rParams.description,
       kind: rParams.kind,
@@ -719,6 +1013,179 @@ export default function App() {
     );
   };
 
+  /* -------------------- Admin Workspace CRUD Handlers -------------------- */
+
+  const handleSaveAdminCourse = async (cParams: {
+    id?: string;
+    title: string;
+    tierNumber: 1 | 2 | 3 | 4 | 5;
+    minTierId: TierId;
+    modulesCount: number;
+    videosCount: number;
+    published: boolean;
+    aiQuizEnabled: boolean;
+    aiQuizSessionsCount?: number;
+    modulesSummary?: string[];
+  }) => {
+    if (!currentUser) return;
+    if (!isSandboxMode && auth.currentUser) {
+      await saveAdminCourse({ ...cParams, adminUid: currentUser.userId });
+      return;
+    }
+    const now = new Date().toISOString();
+    const id = cParams.id || sanitizeFirestoreId('crs');
+    const summary = cParams.modulesSummary && cParams.modulesSummary.length > 0
+      ? cParams.modulesSummary
+      : ['Core Foundations'];
+    const saved: AdminCourseRecord = {
+      id,
+      title: cParams.title,
+      tierNumber: cParams.tierNumber,
+      minTierId: cParams.minTierId,
+      modulesCount: cParams.modulesCount,
+      videosCount: cParams.videosCount,
+      published: cParams.published,
+      aiQuizEnabled: cParams.aiQuizEnabled,
+      aiQuizSessionsCount: cParams.aiQuizSessionsCount ?? 0,
+      modules: summary.map((title, idx) => ({
+        id: `${id}-m-${idx + 1}`,
+        title,
+        videoCount: Math.max(1, Math.round(cParams.videosCount / summary.length)),
+        durationMinutes: 30,
+      })),
+      updatedByUid: currentUser.userId,
+      createdAtIso: now,
+      updatedAtIso: now,
+    };
+    setAdminCourses((prev) => [saved, ...prev.filter((x) => x.id !== id)]);
+  };
+
+  const handleDeleteAdminCourse = async (courseId: string) => {
+    if (!isSandboxMode && auth.currentUser) {
+      await deleteAdminCourse(courseId);
+      return;
+    }
+    setAdminCourses((prev) => prev.filter((c) => c.id !== courseId));
+  };
+
+  const handleSaveBrandCampaign = async (bParams: {
+    id?: string;
+    partnerName: string;
+    badgeLabel: string;
+    adType: BrandAdType;
+    placement: BrandAdPlacement;
+    clickRate: number;
+    earningsInr: number;
+    targetUrl: string;
+    status: BrandCampaignStatus;
+    accentColor?: string;
+  }) => {
+    if (!currentUser) return;
+    if (!isSandboxMode && auth.currentUser) {
+      await saveBrandCampaign({ ...bParams, adminUid: currentUser.userId });
+      return;
+    }
+    const now = new Date().toISOString();
+    const id = bParams.id || sanitizeFirestoreId('camp');
+    const saved: BrandCampaignRecord = {
+      id,
+      partnerName: bParams.partnerName,
+      badgeLabel: bParams.badgeLabel,
+      adType: bParams.adType,
+      placement: bParams.placement,
+      clickRate: bParams.clickRate,
+      earningsInr: bParams.earningsInr,
+      targetUrl: bParams.targetUrl,
+      status: bParams.status,
+      accentColor: bParams.accentColor || '#673DE6',
+      updatedByUid: currentUser.userId,
+      createdAtIso: now,
+      updatedAtIso: now,
+    };
+    setBrandCampaigns((prev) => [saved, ...prev.filter((x) => x.id !== id)]);
+  };
+
+  const handleDeleteBrandCampaign = async (campaignId: string) => {
+    if (!isSandboxMode && auth.currentUser) {
+      await deleteBrandCampaign(campaignId);
+      return;
+    }
+    setBrandCampaigns((prev) => prev.filter((c) => c.id !== campaignId));
+  };
+
+  const handleSaveAffiliateOverride = async (oParams: {
+    userId: string;
+    customDirectBonusPercent: number;
+    customBonusInr: number;
+    flagStatus: 'Active' | 'Flagged' | 'Hold';
+    notes?: string;
+  }) => {
+    if (!currentUser) return;
+    if (!isSandboxMode && auth.currentUser) {
+      await saveAffiliateOverride({ ...oParams, adminUid: currentUser.userId });
+      return;
+    }
+    const now = new Date().toISOString();
+    setAffiliateOverrides((prev) => ({
+      ...prev,
+      [oParams.userId]: {
+        userId: oParams.userId,
+        customDirectBonusPercent: oParams.customDirectBonusPercent,
+        customBonusInr: oParams.customBonusInr,
+        flagStatus: oParams.flagStatus,
+        notes: oParams.notes ?? '',
+        updatedByUid: currentUser.userId,
+        updatedAtIso: now,
+      },
+    }));
+  };
+
+  const handleSaveAdminSettings = async (
+    next: Omit<AdminGlobalSettings, 'updatedAtIso' | 'updatedByUid'>,
+  ) => {
+    if (!currentUser) return;
+    if (!isSandboxMode && auth.currentUser) {
+      await saveAdminSettings(next, currentUser.userId);
+      return;
+    }
+    setAdminSettings({
+      ...next,
+      updatedByUid: currentUser.userId,
+      updatedAtIso: new Date().toISOString(),
+    });
+  };
+
+  const handleGenerateAiQuiz = async (qParams: { courseTitle: string; modules: string[] }) => {
+    if (isSandboxMode || !auth.currentUser) {
+      return {
+        source: 'curriculum-engine',
+        questions: buildFallbackPracticeQuiz(qParams.courseTitle, qParams.modules),
+      };
+    }
+    const token = await auth.currentUser.getIdToken();
+    const res = await fetch('/api/admin/generate-quiz', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(qParams),
+    });
+    const json = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      source?: string;
+      questions?: { question: string; options: string[]; correctIndex: number; explanation: string }[];
+      error?: string;
+    };
+    if (!res.ok || !json.ok || !Array.isArray(json.questions)) {
+      throw new Error(json.error || 'AI quiz generation failed.');
+    }
+    return {
+      source: json.source || 'gemini-ai',
+      questions: json.questions,
+    };
+  };
+
   const verifyMatch = pathname.match(/^\/verify(?:\/([^/]+))?\/?$/i);
   if (verifyMatch) {
     const credentialId = decodeURIComponent(verifyMatch[1] ?? '');
@@ -743,6 +1210,54 @@ export default function App() {
   }
 
   if (activeView === 'dashboard' && currentUser) {
+    if (isAdmin && !forceStudentView) {
+      const activeAdminSection: AdminSectionId = routeDecision.adminSection ?? 'dashboard';
+      return (
+        <AdminWorkspace
+          adminUser={currentUser}
+          activeSection={activeAdminSection}
+          onNavigateSection={(sec) => navigateToPath(`/admin/${sec}`)}
+          onSwitchToStudentPortal={() => {
+            setForceStudentView(true);
+            navigateToPath('/dashboard');
+          }}
+          onLogout={() => {
+            setForceStudentView(false);
+            navigateToPath('/', true);
+            void handleLogout('landing');
+          }}
+          users={adminUsersList}
+          courses={adminCourses}
+          campaigns={brandCampaigns}
+          overrides={affiliateOverrides}
+          settings={adminSettings}
+          orders={orders}
+          referrals={referrals}
+          withdrawals={withdrawals}
+          broadcasts={broadcasts}
+          tickets={tickets}
+          selectedTicketId={selectedTicketId}
+          onSelectTicket={setSelectedTicketId}
+          ticketMessages={selectedTicketId ? ticketMessagesById[selectedTicketId] ?? [] : []}
+          onSaveCourse={handleSaveAdminCourse}
+          onDeleteCourse={handleDeleteAdminCourse}
+          onSaveCampaign={handleSaveBrandCampaign}
+          onDeleteCampaign={handleDeleteBrandCampaign}
+          onSaveOverride={handleSaveAffiliateOverride}
+          onSaveSettings={handleSaveAdminSettings}
+          onUpdateWithdrawalStatus={handleUpdateWithdrawalStatus}
+          onPublishBroadcast={handlePublishBroadcast}
+          onDeleteBroadcast={handleDeleteBroadcast}
+          onUpdateTicketStatus={handleUpdateTicketStatus}
+          onSendSupportReply={handleSendSupportReply}
+          onGenerateAiQuiz={handleGenerateAiQuiz}
+          resources={resources}
+          onSaveResource={handleSaveResource}
+          onDeleteResource={handleDeleteResource}
+        />
+      );
+    }
+
     return (
       <DashboardShell
         user={currentUser}
@@ -757,6 +1272,7 @@ export default function App() {
         onSelectTicket={setSelectedTicketId}
         ticketMessages={selectedTicketId ? ticketMessagesById[selectedTicketId] ?? [] : []}
         resources={resources}
+        brandCampaigns={brandCampaigns}
         notifications={notifications}
         theme={theme}
         onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
@@ -768,6 +1284,15 @@ export default function App() {
         onUpdateWithdrawalStatus={handleUpdateWithdrawalStatus}
         onBindReferralCode={handleBindReferralCode}
         onOpenVerifyRoute={(credId) => navigateToPath(`/verify/${encodeURIComponent(credId)}`)}
+        onOpenAdminWorkspace={
+          isAdmin
+            ? () => {
+                setForceStudentView(false);
+                navigateToPath('/admin/dashboard');
+              }
+            : undefined
+        }
+        defaultTabOverride={isAdmin && forceStudentView ? 'home' : undefined}
         onCreateTicket={handleCreateTicket}
         onSendTicketReply={handleSendTicketReply}
         onMarkNotificationRead={handleMarkNotificationRead}
@@ -781,15 +1306,54 @@ export default function App() {
     );
   }
 
-  if (activeView === 'login' || activeView === 'signup' || pendingGoogleUser) {
+  if (activeView === 'login' || activeView === 'signup' || pendingGoogleUser || pendingAdminVerifyEmail) {
     return (
       <AuthPage
         initialMode={pendingGoogleUser ? 'signup' : activeView === 'login' ? 'login' : 'signup'}
         preselectedPackId={selectedPackId}
         initialReferralCode={capturedRefCode}
         pendingGoogleUser={pendingGoogleUser}
+        pendingAdminVerifyEmail={pendingAdminVerifyEmail}
+        onAdminVerifiedRefresh={async () => {
+          const fbUser = auth.currentUser;
+          if (!fbUser) return false;
+          await fbUser.reload();
+          await fbUser.getIdToken(true);
+          const refreshed = auth.currentUser;
+          if (refreshed && refreshed.emailVerified) {
+            const adminFlag = await checkIsAdminUser(refreshed.uid, refreshed.email, refreshed.emailVerified);
+            if (adminFlag) {
+              setIsAdmin(true);
+              setForceStudentView(false);
+              const profile = await fetchUserProfile(refreshed.uid);
+              const displayName = profile?.fullName || refreshed.displayName || 'Priyanshu Raj';
+              setCurrentUser(
+                profile ?? {
+                  userId: refreshed.uid,
+                  fullName: displayName,
+                  firstName: (displayName.split(/\s+/)[0] || 'Priyanshu').slice(0, 40),
+                  email: refreshed.email || FOUNDER_ADMIN_EMAIL,
+                  phone: '9999999999',
+                  referralCode: 'pri-adm01',
+                  referredBy: null,
+                  tierId: 'premium',
+                  totalReferrals: 0,
+                  withdrawalUnlocked: true,
+                  hasCompletedPurchase: true,
+                  createdAt: new Date().toISOString(),
+                },
+              );
+              setPendingAdminVerifyEmail(null);
+              setActiveView('dashboard');
+              navigateToPath('/admin/dashboard', true);
+              return true;
+            }
+          }
+          return false;
+        }}
         onBackHome={() => {
           setPendingGoogleUser(null);
+          setPendingAdminVerifyEmail(null);
           setActiveView('landing');
         }}
         onSwitchMode={(mode) => setActiveView(mode)}
@@ -819,43 +1383,8 @@ export default function App() {
 
       <Footer onOpenLegalNotice={setLegalTopic} />
 
-      {legalTopic && (
-        <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="legal-modal-title"
-        >
-          <div className="w-full max-w-md rounded-2xl bg-[#101612] border border-white/15 p-6 shadow-2xl">
-            <div className="flex items-center justify-between gap-4">
-              <h2 id="legal-modal-title" className="text-lg font-bold text-white">
-                {legalTopic}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setLegalTopic(null)}
-                aria-label="Close dialog"
-                className="w-8 h-8 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center text-slate-300 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <p className="mt-3 text-sm text-slate-300 leading-relaxed">
-              EduCash {legalTopic.toLowerCase()} policies govern verified partner enrollments,
-              referral attribution, and course access.
-            </p>
-            <div className="mt-5 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setLegalTopic(null)}
-                className="px-4 py-2 rounded-lg bg-[#22c55e] text-[#031408] font-bold text-xs cursor-pointer"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <LegalTermsModal topic={legalTopic} onClose={() => setLegalTopic(null)} />
+      <OfflineIndicator />
     </div>
   );
 }

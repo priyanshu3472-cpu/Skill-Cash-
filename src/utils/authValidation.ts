@@ -17,12 +17,152 @@ export type FieldErrors<T> = Partial<Record<keyof T, string>>;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_REGEX = /^(?:\+91[\s-]?)?[6-9]\d{9}$/;
 
+const BLOCKED_DUMMY_WORDS = new Set([
+  'test',
+  'testing',
+  'demo',
+  'user',
+  'admin',
+  'fake',
+  'asdf',
+  'asdfg',
+  'qwerty',
+  'zxcv',
+  'abcd',
+  'xyz',
+  'null',
+  'none',
+  'unknown',
+  'sample',
+  'guest',
+  'name',
+  'fullname',
+  'learner',
+  'student',
+]);
+
+/**
+ * Collapses extra spaces and normalizes uniform-case human names to clean Title Case.
+ */
+export function normalizeFullName(rawName: string): string {
+  const collapsed = (rawName || '').trim().replace(/\s+/g, ' ');
+  if (!collapsed) return '';
+  const isAllUpper = collapsed === collapsed.toUpperCase();
+  const isAllLower = collapsed === collapsed.toLowerCase();
+  if (!isAllUpper && !isAllLower) {
+    return collapsed;
+  }
+  return collapsed
+    .split(' ')
+    .map((word) => {
+      if (!word) return '';
+      return word[0].toUpperCase() + word.slice(1).toLowerCase();
+    })
+    .join(' ');
+}
+
+/**
+ * Strictly rejects gibberish codes ("PTFSX", "asdfgh", "aaa bbb", single-word entries, digits/symbols)
+ * and requires a proper human Full Name (First Name + Last Name).
+ */
+export function validateFullName(rawName: string): string | null {
+  const trimmed = (rawName || '').trim().replace(/\s+/g, ' ');
+  if (!trimmed || trimmed.length < 3) {
+    return 'Full Name must be at least 3 characters.';
+  }
+  if (trimmed.length > 80) {
+    return 'Full Name cannot exceed 80 characters.';
+  }
+
+  // Letters, spaces, optional periods/apostrophes/hyphens only — block digits & random symbols
+  if (!/^[A-Za-z][A-Za-z.'\- ]*[A-Za-z.]$/.test(trimmed)) {
+    return 'Full name can only contain letters (no numbers or special symbols).';
+  }
+
+  const words = trimmed.split(' ').filter(Boolean);
+  if (words.length < 2) {
+    return 'Enter both your First Name and Last Name (e.g. Priya Sharma).';
+  }
+
+  const cleanedWords = words.map((w) => w.replace(/[^A-Za-z]/g, ''));
+  if (cleanedWords.some((w) => w.length === 0)) {
+    return 'Enter your proper Full Name (First & Last Name).';
+  }
+
+  const firstLetters = cleanedWords[0];
+  const lastLetters = cleanedWords[cleanedWords.length - 1];
+
+  if (lastLetters.length < 2) {
+    return 'Last name must have at least 2 letters.';
+  }
+
+  const longestWordLen = Math.max(...cleanedWords.map((w) => w.length));
+  if (firstLetters.length < 2 && words.length < 3) {
+    return 'First name must have at least 2 letters (e.g. Priya Sharma).';
+  }
+  if (longestWordLen < 3) {
+    return 'Enter your full legal name, not initials only.';
+  }
+
+  // Block repeated identical letters like "Aaa Bbb" or "Xxxx Kumar"
+  if (cleanedWords.some((w) => /(.)\1{2,}/i.test(w))) {
+    return 'Enter your real Full Name (repeated character sequences are not allowed).';
+  }
+
+  // Block identical First + Last name (e.g. "Rahul Rahul")
+  if (
+    cleanedWords.length === 2 &&
+    firstLetters.toLowerCase() === lastLetters.toLowerCase()
+  ) {
+    return 'First Name and Last Name cannot be identical.';
+  }
+
+  // Block dummy/placeholder words and unpronounceable consonant-smash codes like "PTFSX"
+  for (const word of cleanedWords) {
+    const lower = word.toLowerCase();
+    if (BLOCKED_DUMMY_WORDS.has(lower)) {
+      return 'Enter your real Full Name instead of placeholder text.';
+    }
+    if (word.length >= 3 && !/[aeiouy]/i.test(word)) {
+      return 'Enter a valid human Full Name (avoid random letter codes like PTFSX).';
+    }
+    if (/[bcdfghjklmnpqrstvwxz]{5,}/i.test(word)) {
+      return 'Enter a valid human Full Name.';
+    }
+  }
+
+  return null;
+}
+
+export function normalizeIndianPhone(rawPhone: string): string {
+  const digits = (rawPhone || '').replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) {
+    return digits.slice(2);
+  }
+  if (digits.length === 11 && digits.startsWith('0')) {
+    return digits.slice(1);
+  }
+  return digits;
+}
+
+export function validateIndianPhone(rawPhone: string): string | null {
+  const normalized = normalizeIndianPhone(rawPhone);
+  if (!/^[6-9]\d{9}$/.test(normalized)) {
+    return 'Enter a valid 10-digit Indian mobile number.';
+  }
+  // Block fake all-identical or trivially repeated dummy phone numbers like 9999999999 / 9000000000
+  if (/^(\d)\1{9}$/.test(normalized) || /^90{9}$/.test(normalized) || /(\d)\1{7,}/.test(normalized)) {
+    return 'Enter your real active mobile number (repeated dummy digits are not allowed).';
+  }
+  return null;
+}
+
 export function validateLoginForm(values: LoginFormValues): FieldErrors<LoginFormValues> {
   const errors: FieldErrors<LoginFormValues> = {};
   const id = values.identifier.trim();
 
   if (!id) {
-    errors.identifier = 'Enter your registered email or mobile number.';
+    errors.identifier = 'Enter your registered email address.';
   } else if (!EMAIL_REGEX.test(id) && !PHONE_REGEX.test(id.replace(/\s+/g, ''))) {
     errors.identifier = 'Enter a valid email address or 10-digit Indian mobile number.';
   }
@@ -39,17 +179,18 @@ export function validateLoginForm(values: LoginFormValues): FieldErrors<LoginFor
 export function validateSignUpForm(values: SignUpFormValues): FieldErrors<SignUpFormValues> {
   const errors: FieldErrors<SignUpFormValues> = {};
 
-  if (!values.fullName.trim() || values.fullName.trim().length < 2) {
-    errors.fullName = 'Enter your full name (at least 2 characters).';
+  const fullNameError = validateFullName(values.fullName);
+  if (fullNameError) {
+    errors.fullName = fullNameError;
   }
 
   if (!values.email.trim() || !EMAIL_REGEX.test(values.email.trim())) {
     errors.email = 'Enter a valid email address.';
   }
 
-  const normalizedPhone = values.phone.trim().replace(/[\s-]/g, '');
-  if (!normalizedPhone || !PHONE_REGEX.test(normalizedPhone)) {
-    errors.phone = 'Enter a valid 10-digit mobile number.';
+  const phoneError = validateIndianPhone(values.phone);
+  if (phoneError) {
+    errors.phone = phoneError;
   }
 
   if (!values.packId.trim()) {
@@ -77,4 +218,15 @@ export function formatSlideCounter(index: number, total: number): string {
   const safeTotal = Math.max(1, total);
   const currentNum = ((index % safeTotal) + safeTotal) % safeTotal + 1;
   return `${String(currentNum).padStart(2, '0')} / ${String(safeTotal).padStart(2, '0')}`;
+}
+
+export function isSafeExternalHttpUrl(rawUrl: string): boolean {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
 }

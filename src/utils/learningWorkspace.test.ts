@@ -10,6 +10,7 @@ import {
   formatWatchHoursSummary,
   generateCredentialId,
   getCourseWorkspace,
+  getQuizQuestionSet,
   gradeMilestoneQuiz,
   isModuleUnlocked,
 } from './learningWorkspace';
@@ -156,21 +157,35 @@ test('module lock matches Standard Tier vs higher-tier modules in Full Stack Web
   });
 });
 
-test('grades milestone quiz with strict 80% passing score', () => {
+test('grades milestone quiz with strict 80% passing score, explanations, and refreshed sets', () => {
   const spec = getCourseWorkspace('full-stack-web');
+  const defaultQuestions = getQuizQuestionSet(spec, 0);
   const answersPassing: Record<string, number> = {};
-  spec.quizQuestions.forEach((q, idx) => {
+  defaultQuestions.forEach((q, idx) => {
     answersPassing[q.id] = idx < 4 ? q.correctIndex : (q.correctIndex + 1) % q.options.length;
   });
-  const passResult = gradeMilestoneQuiz(spec.quizQuestions, answersPassing);
+  const passResult = gradeMilestoneQuiz(defaultQuestions, answersPassing);
   assert.equal(passResult.scorePercent, 80);
   assert.equal(passResult.passed, true);
+  assert.equal(passResult.questionResults.length, 5);
+  assert.equal(passResult.questionResults[4].isCorrect, false);
+  assert.ok(passResult.questionResults[4].correctAnswerText.length > 0);
+  assert.ok(passResult.questionResults[4].explanation.length > 0);
 
-  const failResult = gradeMilestoneQuiz(spec.quizQuestions, {
-    [spec.quizQuestions[0].id]: spec.quizQuestions[0].correctIndex,
+  const failResult = gradeMilestoneQuiz(defaultQuestions, {
+    [defaultQuestions[0].id]: defaultQuestions[0].correctIndex,
   });
   assert.equal(failResult.scorePercent, 20);
   assert.equal(failResult.passed, false);
+
+  const refreshed = getQuizQuestionSet(spec, 1);
+  assert.equal(refreshed.length, 5);
+  assert.notEqual(refreshed.map((q) => q.id).join(','), defaultQuestions.map((q) => q.id).join(','));
+  // Every shuffled question must still point to a valid non-empty correct option
+  for (const rq of refreshed) {
+    assert.ok(rq.options[rq.correctIndex]);
+    assert.ok(rq.explanation.length > 0);
+  }
 });
 
 test('builds printable certificate HTML safely escaping inputs without Accredited Hours', () => {

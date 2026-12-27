@@ -27,10 +27,25 @@ import {
   type WithdrawalStatus,
 } from '../utils/affiliateEngine';
 import {
+  normalizeFullName,
+  normalizeIndianPhone,
+} from '../utils/authValidation';
+import {
   generateCandidateReferralCode,
   isValidReferralCodeFormat,
   normalizeReferralCode,
 } from '../utils/referralAttribution';
+
+import {
+  DEFAULT_ADMIN_SETTINGS,
+  type AdminCourseRecord,
+  type AdminGlobalSettings,
+  type AffiliateOverrideRecord,
+  type BrandAdPlacement,
+  type BrandAdType,
+  type BrandCampaignRecord,
+  type BrandCampaignStatus,
+} from '../utils/adminWorkspace';
 
 export const FOUNDER_ADMIN_EMAIL = 'priyanshu3472@gmail.com';
 
@@ -53,6 +68,7 @@ export interface BroadcastItem {
   tag: BroadcastTag;
   title: string;
   body: string;
+  targetAudience?: string;
   createdByUid: string;
   createdAtIso: string;
 }
@@ -90,9 +106,11 @@ export interface HubResourceItem {
   slotKey: string;
   category: ResourceCategory;
   courseId?: string;
+  moduleId?: string;
+  moduleTitle?: string;
   title: string;
   description?: string;
-  kind: 'pdf' | 'banner' | 'swipe' | 'link';
+  kind: 'pdf' | 'banner' | 'swipe' | 'link' | 'video';
   filename?: string;
   url?: string;
   sections?: string[];
@@ -149,8 +167,12 @@ export function generateTicketCode(): string {
   return `#TK-${digits}${alpha || 'EC'}`;
 }
 
-export async function checkIsAdminUser(uid: string, email?: string | null): Promise<boolean> {
-  if (email && email.toLowerCase() === FOUNDER_ADMIN_EMAIL) {
+export async function checkIsAdminUser(
+  uid: string,
+  email?: string | null,
+  emailVerified = false,
+): Promise<boolean> {
+  if (emailVerified && email && email.trim().toLowerCase() === FOUNDER_ADMIN_EMAIL) {
     return true;
   }
   try {
@@ -180,6 +202,7 @@ export async function fetchUserProfile(uid: string): Promise<UserAccount | null>
       withdrawalUnlocked: Boolean(data.withdrawalUnlocked),
       hasCompletedPurchase: Boolean(data.hasCompletedPurchase),
       paidOrderId: data.paidOrderId ? String(data.paidOrderId) : undefined,
+      createdAt: data.createdAt ? toIsoString(data.createdAt) : undefined,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
@@ -229,9 +252,9 @@ export async function completeUserOnboarding(params: {
   utrNumber?: string | null;
   paymentReceipt: unknown;
 }): Promise<{ account: UserAccount; order: PurchaseOrderRecord | null }> {
-  const trimmedName = params.fullName.trim().slice(0, 80);
+  const trimmedName = normalizeFullName(params.fullName).slice(0, 80);
   const firstName = (trimmedName.split(/\s+/)[0] || 'Learner').slice(0, 40);
-  const cleanPhone = params.phone.trim().slice(0, 20);
+  const cleanPhone = normalizeIndianPhone(params.phone);
   const cleanEmail = params.email.trim().slice(0, 120);
   const cleanPaymentOrderId = (params.paymentOrderId ?? '').trim();
 
@@ -457,6 +480,7 @@ export async function completeUserOnboarding(params: {
     withdrawalUnlocked: false,
     hasCompletedPurchase: true,
     paidOrderId: cleanPaymentOrderId,
+    createdAt: new Date().toISOString(),
   };
 
   return { account, order };
@@ -467,9 +491,9 @@ export async function updateOwnPhoneOrName(
   fullName: string,
   phone: string,
 ): Promise<void> {
-  const cleanFull = fullName.trim().slice(0, 80);
+  const cleanFull = normalizeFullName(fullName).slice(0, 80);
   const firstName = (cleanFull.split(/\s+/)[0] || 'Learner').slice(0, 40);
-  const cleanPhone = phone.trim().slice(0, 20);
+  const cleanPhone = normalizeIndianPhone(phone);
   try {
     await updateDoc(doc(db, 'users', uid), {
       fullName: cleanFull,
@@ -508,6 +532,7 @@ export function subscribeToBroadcasts(
           tag: (data.tag as BroadcastTag) ?? 'ANNOUNCEMENT',
           title: String(data.title ?? ''),
           body: String(data.body ?? ''),
+          targetAudience: data.targetAudience ? String(data.targetAudience) : 'All Learners',
           createdByUid: String(data.createdByUid ?? ''),
           createdAtIso: toIsoString(data.createdAt),
         };
@@ -527,17 +552,22 @@ export async function publishBroadcast(params: {
   tag: BroadcastTag;
   title: string;
   body: string;
+  targetAudience?: string;
 }): Promise<string> {
   const id = sanitizeFirestoreId('bcast');
+  const payload: Record<string, unknown> = {
+    id,
+    tag: params.tag,
+    title: params.title.trim().slice(0, 120),
+    body: params.body.trim().slice(0, 1500),
+    createdByUid: params.adminUid,
+    createdAt: serverTimestamp(),
+  };
+  if (params.targetAudience?.trim()) {
+    payload.targetAudience = params.targetAudience.trim().slice(0, 80);
+  }
   try {
-    await setDoc(doc(db, 'broadcasts', id), {
-      id,
-      tag: params.tag,
-      title: params.title.trim().slice(0, 120),
-      body: params.body.trim().slice(0, 1500),
-      createdByUid: params.adminUid,
-      createdAt: serverTimestamp(),
-    });
+    await setDoc(doc(db, 'broadcasts', id), payload);
     return id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `broadcasts/${id}`);
@@ -816,6 +846,8 @@ export function subscribeToResources(
           slotKey: String(data.slotKey ?? ''),
           category: (data.category as ResourceCategory) ?? 'promo_brochure',
           courseId: data.courseId ? String(data.courseId) : undefined,
+          moduleId: data.moduleId ? String(data.moduleId) : undefined,
+          moduleTitle: data.moduleTitle ? String(data.moduleTitle) : undefined,
           title: String(data.title ?? ''),
           description: data.description ? String(data.description) : undefined,
           kind: (data.kind as HubResourceItem['kind']) ?? 'pdf',
@@ -843,9 +875,11 @@ export async function saveHubResource(params: {
   slotKey: string;
   category: ResourceCategory;
   courseId?: string;
+  moduleId?: string;
+  moduleTitle?: string;
   title: string;
   description?: string;
-  kind: 'pdf' | 'banner' | 'swipe' | 'link';
+  kind: 'pdf' | 'banner' | 'swipe' | 'link' | 'video';
   filename?: string;
   url?: string;
   sections?: string[];
@@ -868,6 +902,8 @@ export async function saveHubResource(params: {
   };
 
   if (params.courseId) payload.courseId = params.courseId.trim().slice(0, 64);
+  if (params.moduleId) payload.moduleId = params.moduleId.trim().slice(0, 64);
+  if (params.moduleTitle) payload.moduleTitle = params.moduleTitle.trim().slice(0, 140);
   if (params.description) payload.description = params.description.trim().slice(0, 600);
   if (params.filename) payload.filename = params.filename.trim().slice(0, 140);
   if (params.url) payload.url = params.url.trim().slice(0, 600);
@@ -1056,6 +1092,16 @@ export function subscribeToUserWithdrawals(
               : data.status === 'Failed'
                 ? 'Failed'
                 : 'Processing',
+          verificationStatus:
+            data.verificationStatus === 'Verified' ||
+            data.verificationStatus === 'Pending Verification' ||
+            data.verificationStatus === 'Flagged' ||
+            data.verificationStatus === 'On Hold'
+              ? data.verificationStatus
+              : data.status === 'Completed'
+                ? 'Verified'
+                : 'Pending Verification',
+          holdReason: data.holdReason ? String(data.holdReason) : undefined,
           transactionId: String(data.transactionId ?? ''),
           createdAt: toIsoString(data.createdAt),
         };
@@ -1131,12 +1177,25 @@ export async function createWithdrawalRequest(params: {
 export async function updateWithdrawalStatus(
   withdrawalId: string,
   status: WithdrawalStatus,
+  options?: {
+    verificationStatus?: 'Verified' | 'Pending Verification' | 'Flagged' | 'On Hold';
+    holdReason?: string;
+  },
 ): Promise<void> {
+  const payload: Record<string, unknown> = {
+    status,
+    updatedAt: serverTimestamp(),
+  };
+  if (options?.verificationStatus) {
+    payload.verificationStatus = options.verificationStatus;
+  } else if (status === 'Completed') {
+    payload.verificationStatus = 'Verified';
+  }
+  if (options?.holdReason !== undefined && options.holdReason.trim()) {
+    payload.holdReason = options.holdReason.trim().slice(0, 200);
+  }
   try {
-    await updateDoc(doc(db, 'withdrawals', withdrawalId), {
-      status,
-      updatedAt: serverTimestamp(),
-    });
+    await updateDoc(doc(db, 'withdrawals', withdrawalId), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `withdrawals/${withdrawalId}`);
   }
@@ -1196,4 +1255,338 @@ export function computeProgressionFromReferrals(
       previouslyUnlocked: user.withdrawalUnlocked,
     }),
   };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Super Admin Workspace Real-Time Collections                                */
+/* -------------------------------------------------------------------------- */
+
+export function subscribeToAllUsersAdmin(
+  onData: (users: UserAccount[]) => void,
+  onError?: (err: unknown) => void,
+): Unsubscribe {
+  const q = query(collection(db, 'users'), orderBy('createdAt', 'desc'), limit(150));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: UserAccount[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          userId: String(data.userId ?? d.id),
+          fullName: String(data.fullName ?? 'EduCash Learner'),
+          firstName: String(data.firstName ?? 'Learner'),
+          email: String(data.email ?? ''),
+          phone: String(data.phone ?? ''),
+          referralCode: String(data.referralCode ?? ''),
+          referredBy: data.referredBy ? String(data.referredBy) : null,
+          tierId: (data.tierId as TierId) ?? 'startup',
+          totalReferrals: Number(data.totalReferrals ?? 0),
+          withdrawalUnlocked: Boolean(data.withdrawalUnlocked),
+          hasCompletedPurchase: Boolean(data.hasCompletedPurchase),
+          paidOrderId: data.paidOrderId ? String(data.paidOrderId) : undefined,
+          createdAt: data.createdAt ? toIsoString(data.createdAt) : undefined,
+        };
+      });
+      onData(list);
+    },
+    (err) => {
+      if (onError) onError(err);
+      else handleFirestoreError(err, OperationType.LIST, 'users');
+    },
+  );
+}
+
+export function subscribeToAdminCourses(
+  isAdmin: boolean,
+  onData: (courses: AdminCourseRecord[]) => void,
+  onError?: (err: unknown) => void,
+): Unsubscribe {
+  const q = isAdmin
+    ? query(collection(db, 'adminCourses'), orderBy('updatedAt', 'desc'), limit(60))
+    : query(collection(db, 'adminCourses'), where('published', '==', true), limit(60));
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: AdminCourseRecord[] = snap.docs.map((d) => {
+        const data = d.data();
+        const rawSummaries = Array.isArray(data.modulesSummary)
+          ? data.modulesSummary.map(String)
+          : ['Module 1: Core Foundations'];
+        const modules = rawSummaries.map((title, idx) => ({
+          id: `${d.id}-m-${idx + 1}`,
+          title,
+          videoCount: Math.max(1, Math.round(Number(data.videosCount ?? 4) / Math.max(1, rawSummaries.length))),
+          durationMinutes: 25 + (idx % 4) * 5,
+        }));
+        const rawTier = Number(data.tierNumber ?? 1);
+        const tierNumber = (rawTier >= 1 && rawTier <= 5 ? rawTier : 1) as 1 | 2 | 3 | 4 | 5;
+        return {
+          id: d.id,
+          title: String(data.title ?? ''),
+          tierNumber,
+          minTierId: (data.minTierId as TierId) ?? 'startup',
+          modulesCount: Number(data.modulesCount ?? rawSummaries.length ?? 1),
+          videosCount: Number(data.videosCount ?? 4),
+          published: Boolean(data.published),
+          aiQuizEnabled: Boolean(data.aiQuizEnabled ?? true),
+          aiQuizSessionsCount: Number(data.aiQuizSessionsCount ?? 0),
+          modules,
+          updatedByUid: String(data.updatedByUid ?? ''),
+          createdAtIso: toIsoString(data.createdAt),
+          updatedAtIso: toIsoString(data.updatedAt),
+        };
+      });
+      list.sort((a, b) => a.tierNumber - b.tierNumber || b.updatedAtIso.localeCompare(a.updatedAtIso));
+      onData(list);
+    },
+    (err) => {
+      if (onError) onError(err);
+      else handleFirestoreError(err, OperationType.LIST, 'adminCourses');
+    },
+  );
+}
+
+export async function saveAdminCourse(params: {
+  id?: string;
+  title: string;
+  tierNumber: 1 | 2 | 3 | 4 | 5;
+  minTierId: TierId;
+  modulesCount: number;
+  videosCount: number;
+  published: boolean;
+  aiQuizEnabled: boolean;
+  aiQuizSessionsCount?: number;
+  modulesSummary?: string[];
+  adminUid: string;
+}): Promise<string> {
+  const id = params.id || sanitizeFirestoreId('crs');
+  const existingSnap = await getDoc(doc(db, 'adminCourses', id));
+  const payload: Record<string, unknown> = {
+    id,
+    title: params.title.trim().slice(0, 140),
+    tierNumber: params.tierNumber,
+    minTierId: params.minTierId,
+    modulesCount: Math.max(1, Math.min(100, Math.floor(params.modulesCount))),
+    videosCount: Math.max(1, Math.min(500, Math.floor(params.videosCount))),
+    published: Boolean(params.published),
+    aiQuizEnabled: Boolean(params.aiQuizEnabled),
+    aiQuizSessionsCount: Math.max(0, Math.floor(params.aiQuizSessionsCount ?? 0)),
+    modulesSummary: (params.modulesSummary && params.modulesSummary.length > 0
+      ? params.modulesSummary
+      : ['Core Concepts & Blueprint']
+    )
+      .slice(0, 30)
+      .map((m) => m.trim().slice(0, 240))
+      .filter(Boolean),
+    updatedByUid: params.adminUid,
+    createdAt: existingSnap.exists() ? existingSnap.data().createdAt : serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'adminCourses', id), payload);
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `adminCourses/${id}`);
+  }
+}
+
+export async function deleteAdminCourse(courseId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'adminCourses', courseId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `adminCourses/${courseId}`);
+  }
+}
+
+export function subscribeToBrandCampaigns(
+  isAdmin: boolean,
+  onData: (campaigns: BrandCampaignRecord[]) => void,
+  onError?: (err: unknown) => void,
+): Unsubscribe {
+  const q = isAdmin
+    ? query(collection(db, 'brandCampaigns'), orderBy('updatedAt', 'desc'), limit(60))
+    : query(collection(db, 'brandCampaigns'), where('status', '==', 'Active'), limit(40));
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: BrandCampaignRecord[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          partnerName: String(data.partnerName ?? ''),
+          badgeLabel: String(data.badgeLabel ?? 'Partner'),
+          adType: (data.adType as BrandAdType) ?? 'Banner Ad',
+          placement: (data.placement as BrandAdPlacement) ?? 'Student Dashboard & Course Sidebar',
+          clickRate: Number(data.clickRate ?? 0),
+          earningsInr: Number(data.earningsInr ?? 0),
+          targetUrl: String(data.targetUrl ?? 'https://educash.com'),
+          status: (data.status as BrandCampaignStatus) ?? 'Pending Approval',
+          accentColor: String(data.accentColor ?? '#C9A227'),
+          updatedByUid: String(data.updatedByUid ?? ''),
+          createdAtIso: toIsoString(data.createdAt),
+          updatedAtIso: toIsoString(data.updatedAt),
+        };
+      });
+      list.sort((a, b) => b.updatedAtIso.localeCompare(a.updatedAtIso));
+      onData(list);
+    },
+    (err) => {
+      if (onError) onError(err);
+      else handleFirestoreError(err, OperationType.LIST, 'brandCampaigns');
+    },
+  );
+}
+
+export async function saveBrandCampaign(params: {
+  id?: string;
+  partnerName: string;
+  badgeLabel: string;
+  adType: BrandAdType;
+  placement: BrandAdPlacement;
+  clickRate: number;
+  earningsInr: number;
+  targetUrl: string;
+  status: BrandCampaignStatus;
+  accentColor?: string;
+  adminUid: string;
+}): Promise<string> {
+  const id = params.id || sanitizeFirestoreId('camp');
+  const existingSnap = await getDoc(doc(db, 'brandCampaigns', id));
+  const payload: Record<string, unknown> = {
+    id,
+    partnerName: params.partnerName.trim().slice(0, 120),
+    badgeLabel: (params.badgeLabel || 'Sponsor').trim().slice(0, 48),
+    adType: params.adType,
+    placement: params.placement,
+    clickRate: Math.max(0, Math.min(100, Number(params.clickRate) || 0)),
+    earningsInr: Math.max(0, Math.floor(Number(params.earningsInr) || 0)),
+    targetUrl: (params.targetUrl || 'https://educash.com').trim().slice(0, 600),
+    status: params.status,
+    accentColor: (params.accentColor || '#C9A227').trim().slice(0, 24),
+    updatedByUid: params.adminUid,
+    createdAt: existingSnap.exists() ? existingSnap.data().createdAt : serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'brandCampaigns', id), payload);
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `brandCampaigns/${id}`);
+  }
+}
+
+export async function deleteBrandCampaign(campaignId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'brandCampaigns', campaignId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `brandCampaigns/${campaignId}`);
+  }
+}
+
+export function subscribeToAffiliateOverrides(
+  onData: (overrides: Record<string, AffiliateOverrideRecord>) => void,
+  onError?: (err: unknown) => void,
+): Unsubscribe {
+  const q = query(collection(db, 'affiliateOverrides'), limit(150));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const map: Record<string, AffiliateOverrideRecord> = {};
+      for (const d of snap.docs) {
+        const data = d.data();
+        map[d.id] = {
+          userId: String(data.userId ?? d.id),
+          customDirectBonusPercent: Number(data.customDirectBonusPercent ?? 0),
+          customBonusInr: Number(data.customBonusInr ?? 0),
+          flagStatus:
+            data.flagStatus === 'Flagged' || data.flagStatus === 'Hold' ? data.flagStatus : 'Active',
+          notes: data.notes ? String(data.notes) : '',
+          updatedByUid: String(data.updatedByUid ?? ''),
+          updatedAtIso: toIsoString(data.updatedAt),
+        };
+      }
+      onData(map);
+    },
+    (err) => {
+      if (onError) onError(err);
+      else handleFirestoreError(err, OperationType.LIST, 'affiliateOverrides');
+    },
+  );
+}
+
+export async function saveAffiliateOverride(params: {
+  userId: string;
+  customDirectBonusPercent: number;
+  customBonusInr: number;
+  flagStatus: 'Active' | 'Flagged' | 'Hold';
+  notes?: string;
+  adminUid: string;
+}): Promise<void> {
+  const payload: Record<string, unknown> = {
+    userId: params.userId,
+    customDirectBonusPercent: Math.max(0, Math.min(16, Math.floor(params.customDirectBonusPercent))),
+    customBonusInr: Math.max(0, Math.min(100000, Math.floor(params.customBonusInr))),
+    flagStatus: params.flagStatus,
+    notes: (params.notes || '').trim().slice(0, 300),
+    updatedByUid: params.adminUid,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'affiliateOverrides', params.userId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `affiliateOverrides/${params.userId}`);
+  }
+}
+
+export function subscribeToAdminSettings(
+  onData: (settings: AdminGlobalSettings) => void,
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'adminSettings', 'global'),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(DEFAULT_ADMIN_SETTINGS);
+        return;
+      }
+      const data = snap.data();
+      onData({
+        aiAutoQuizEnabled: Boolean(data.aiAutoQuizEnabled ?? true),
+        minWithdrawalInr: Number(data.minWithdrawalInr ?? 1),
+        referralsRequiredToUnlock: Number(data.referralsRequiredToUnlock ?? 2),
+        passiveOverridePercent: Number(data.passiveOverridePercent ?? 5),
+        maintenanceBanner: data.maintenanceBanner ? String(data.maintenanceBanner) : '',
+        updatedByUid: String(data.updatedByUid ?? ''),
+        updatedAtIso: toIsoString(data.updatedAt),
+      });
+    },
+    () => {
+      onData(DEFAULT_ADMIN_SETTINGS);
+    },
+  );
+}
+
+export async function saveAdminSettings(
+  settings: Omit<AdminGlobalSettings, 'updatedAtIso' | 'updatedByUid'>,
+  adminUid: string,
+): Promise<void> {
+  const payload: Record<string, unknown> = {
+    aiAutoQuizEnabled: Boolean(settings.aiAutoQuizEnabled),
+    minWithdrawalInr: Math.max(1, Math.min(50000, Math.floor(settings.minWithdrawalInr))),
+    referralsRequiredToUnlock: Math.max(1, Math.min(10, Math.floor(settings.referralsRequiredToUnlock))),
+    passiveOverridePercent: Math.max(0, Math.min(10, Math.floor(settings.passiveOverridePercent))),
+    maintenanceBanner: (settings.maintenanceBanner || '').trim().slice(0, 240),
+    updatedByUid: adminUid,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'adminSettings', 'global'), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'adminSettings/global');
+  }
 }

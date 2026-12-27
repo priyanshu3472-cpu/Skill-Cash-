@@ -56,6 +56,7 @@ import {
   type TrendTimeframe,
 } from '../../utils/affiliateDashboardData';
 import { buildAffiliateShareLinks } from '../../utils/referralAttribution';
+import type { BrandCampaignRecord } from '../../utils/adminWorkspace';
 import { downloadBlobSafely, downloadResourcePdf } from '../../utils/downloadUtils';
 
 export interface CreateWithdrawalParams {
@@ -75,6 +76,7 @@ interface AffiliateDashboardViewProps {
   withdrawals: WithdrawalRecord[];
   broadcasts: BroadcastItem[];
   resources: HubResourceItem[];
+  brandCampaigns?: BrandCampaignRecord[];
   focusSection?: 'tree' | 'promo' | null;
   globalSearchQuery?: string;
   onOpenChats?: () => void;
@@ -154,6 +156,7 @@ export const AffiliateDashboardView: React.FC<AffiliateDashboardViewProps> = ({
   withdrawals,
   broadcasts,
   resources,
+  brandCampaigns = [],
   focusSection = null,
   globalSearchQuery = '',
   onOpenChats,
@@ -1728,6 +1731,38 @@ export const AffiliateDashboardView: React.FC<AffiliateDashboardViewProps> = ({
                 );
               })}
             </div>
+
+            {(brandCampaigns ?? []).filter((c) => c.status === 'Active').length > 0 && (
+              <div className="pt-3 border-t border-[#EAE2D3]">
+                <p className="text-xs font-bold text-[#8B1538] mb-2">
+                  Featured Brand Partner Deals
+                </p>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {(brandCampaigns ?? [])
+                    .filter((c) => c.status === 'Active')
+                    .map((camp) => (
+                      <a
+                        key={camp.id}
+                        href={camp.targetUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#FAF8F5] border border-[#D4AF37]/50 hover:border-[#8B1538] transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <span className="text-[10px] font-bold uppercase text-[#8B1538]">
+                            {camp.badgeLabel} &bull; {camp.adType}
+                          </span>
+                          <p className="text-xs font-bold text-[#1E1B18] truncate">
+                            {camp.partnerName.replace(/^Partner \d+:\s*/i, '')}
+                          </p>
+                          <p className="text-[11px] text-[#6D645B] truncate">{camp.placement}</p>
+                        </div>
+                        <ExternalLink className="w-4 h-4 text-[#8B1538] shrink-0" />
+                      </a>
+                    ))}
+                </div>
+              </div>
+            )}
           </section>
         )}
       </div>

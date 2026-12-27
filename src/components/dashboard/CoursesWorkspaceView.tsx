@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
   Check,
@@ -13,18 +13,25 @@ import {
   GraduationCap,
   Lock,
   Play,
+  RefreshCw,
+  RotateCcw,
   Sparkles,
+  Video,
+  XCircle,
 } from 'lucide-react';
 import type { HubResourceItem } from '../../services/educashRealtime';
 import { getTierById, type DashboardCourse, type TierId, type UserAccount } from '../../utils/affiliateEngine';
+import { isSafeExternalHttpUrl } from '../../utils/authValidation';
 import { downloadBlobSafely, downloadResourcePdf } from '../../utils/downloadUtils';
 import {
   computeCertificateStats,
   formatWatchHoursSummary,
   getCourseWorkspace,
+  getQuizQuestionSet,
   gradeMilestoneQuiz,
   isModuleUnlocked,
   type CourseProgressState,
+  type GradedQuizQuestionResult,
   type WorkspaceResource,
 } from '../../utils/learningWorkspace';
 import { CertificateCard } from './CertificateCard';
@@ -82,18 +89,26 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
   hubResources = [],
 }) => {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('lessons');
+  const [quizRefreshAttempt, setQuizRefreshAttempt] = useState(0);
   const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
   const [quizResult, setQuizResult] = useState<{
     correctCount: number;
     total: number;
     scorePercent: number;
     passed: boolean;
+    questionResults: GradedQuizQuestionResult[];
   } | null>(null);
   const [copiedResourceId, setCopiedResourceId] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [noteEditorOpen, setNoteEditorOpen] = useState(false);
   const [lockedNotice, setLockedNotice] = useState<string | null>(null);
   const [resourceToast, setResourceToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    setQuizRefreshAttempt(0);
+    setQuizAnswers({});
+    setQuizResult(null);
+  }, [selectedCourseId]);
 
   const workspace = getCourseWorkspace(selectedCourseId);
   const activeTier = getTierById(activeTierId);
@@ -103,6 +118,11 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
     workspace.modules.find((m) => m.durationLabel.includes('Now Playing')) ??
     workspace.modules[0];
 
+  const activeQuizQuestions = useMemo(
+    () => getQuizQuestionSet(workspace, quizRefreshAttempt),
+    [workspace, quizRefreshAttempt],
+  );
+
   const activeWatchRecord = progressState.moduleWatchMap[activeModule.id];
   const dynamicCourseResources: WorkspaceResource[] = useMemo(
     () =>
@@ -111,18 +131,31 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
           (r) =>
             r.published &&
             r.category === 'course_resource' &&
-            (!r.courseId || r.courseId === workspace.courseId),
+            (!r.courseId || r.courseId === workspace.courseId) &&
+            (!r.moduleId || r.moduleId === activeModule.id),
         )
-        .map((r) => ({
-          id: r.id,
-          title: r.title,
-          filename: r.filename || `${r.slotKey}.pdf`,
-          kind: r.kind === 'link' ? 'repo' : 'pdf',
-          sizeLabel: r.url ? 'External Resource' : 'Published PDF',
-          repoUrl: r.url,
-          sections: r.sections ?? [],
-        })),
-    [hubResources, workspace.courseId],
+        .map((r) => {
+          const safeUrl = r.url && isSafeExternalHttpUrl(r.url) ? r.url : undefined;
+          const mappedKind: WorkspaceResource['kind'] =
+            r.kind === 'video' ? 'video' : r.kind === 'link' ? 'repo' : 'pdf';
+          return {
+            id: r.id,
+            title: r.title,
+            filename: r.filename || `${r.slotKey}.pdf`,
+            kind: mappedKind,
+            sizeLabel:
+              r.kind === 'video'
+                ? 'Module Video Resource'
+                : r.kind === 'link'
+                  ? 'External Link'
+                  : safeUrl
+                    ? 'PDF & Template Link'
+                    : 'Published PDF',
+            repoUrl: safeUrl,
+            sections: r.sections ?? [],
+          };
+        }),
+    [hubResources, workspace.courseId, activeModule.id],
   );
 
   const moduleResources = useMemo(
@@ -178,11 +211,22 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
 
   const handleSubmitQuiz = (e: React.FormEvent) => {
     e.preventDefault();
-    const res = gradeMilestoneQuiz(workspace.quizQuestions, quizAnswers);
+    const res = gradeMilestoneQuiz(activeQuizQuestions, quizAnswers);
     setQuizResult(res);
     if (res.passed) {
       onPassQuiz();
     }
+  };
+
+  const handleRetryQuiz = () => {
+    setQuizAnswers({});
+    setQuizResult(null);
+  };
+
+  const handleRefreshQuizQuestions = () => {
+    setQuizRefreshAttempt((prev) => prev + 1);
+    setQuizAnswers({});
+    setQuizResult(null);
   };
 
   const handleDownloadResource = async (resItem: WorkspaceResource) => {
@@ -249,42 +293,94 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
           </div>
 
           <form onSubmit={handleSubmitQuiz} className="space-y-4">
-            {workspace.quizQuestions.map((q, qIdx) => (
-              <fieldset
-                key={q.id}
-                className="rounded-xl bg-slate-50 dark:bg-[#0D1014] border border-slate-200 dark:border-[#1E232B] p-3.5 space-y-2"
-              >
-                <legend className="text-xs sm:text-sm font-medium text-slate-900 dark:text-white px-1">
-                  {qIdx + 1}. {q.question}
-                </legend>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                  {q.options.map((opt, optIdx) => {
-                    const checked = quizAnswers[q.id] === optIdx;
-                    return (
-                      <label
-                        key={`${q.id}-${optIdx}`}
-                        className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-xs cursor-pointer transition-colors ${
-                          checked
-                            ? 'bg-[#D4AF37]/15 border-[#D4AF37] text-slate-900 dark:text-[#F3DC8B] font-medium'
-                            : 'bg-white dark:bg-[#111419] border-slate-200 dark:border-[#1E232B] text-slate-700 dark:text-slate-300 hover:border-[#D4AF37]/40'
+            {activeQuizQuestions.map((q, qIdx) => {
+              const qResult = quizResult?.questionResults.find((r) => r.questionId === q.id);
+              return (
+                <fieldset
+                  key={`${q.id}-${quizRefreshAttempt}`}
+                  className={`rounded-xl bg-slate-50 dark:bg-[#0D1014] border p-3.5 space-y-2.5 ${
+                    qResult
+                      ? qResult.isCorrect
+                        ? 'border-emerald-500/45'
+                        : 'border-rose-500/45'
+                      : 'border-slate-200 dark:border-[#1E232B]'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2 px-1">
+                    <legend className="text-xs sm:text-sm font-medium text-slate-900 dark:text-white flex-1">
+                      {qIdx + 1}. {q.question}
+                    </legend>
+                    {qResult && (
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${
+                          qResult.isCorrect
+                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/35'
+                            : 'bg-rose-500/15 text-rose-600 dark:text-rose-300 border border-rose-500/35'
                         }`}
                       >
-                        <input
-                          type="radio"
-                          name={q.id}
-                          checked={checked}
-                          onChange={() =>
-                            setQuizAnswers((prev) => ({ ...prev, [q.id]: optIdx }))
-                          }
-                          className="accent-[#D4AF37]"
-                        />
-                        <span>{opt}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </fieldset>
-            ))}
+                        {qResult.isCorrect ? (
+                          <>
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>Correct</span>
+                          </>
+                        ) : (
+                          <>
+                            <XCircle className="w-3 h-3" />
+                            <span>Incorrect</span>
+                          </>
+                        )}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                    {q.options.map((opt, optIdx) => {
+                      const checked = quizAnswers[q.id] === optIdx;
+                      const isCorrectOption = Boolean(qResult) && optIdx === q.correctIndex;
+                      const isSelectedWrong = Boolean(qResult) && !qResult?.isCorrect && checked;
+
+                      return (
+                        <label
+                          key={`${q.id}-${optIdx}`}
+                          className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-xs cursor-pointer transition-colors ${
+                            isCorrectOption
+                              ? 'bg-emerald-500/12 border-emerald-500/60 text-emerald-800 dark:text-emerald-200 font-semibold'
+                              : isSelectedWrong
+                                ? 'bg-rose-500/12 border-rose-500/60 text-rose-700 dark:text-rose-300 font-medium'
+                                : checked
+                                  ? 'bg-[#D4AF37]/15 border-[#D4AF37] text-slate-900 dark:text-[#F3DC8B] font-medium'
+                                  : 'bg-white dark:bg-[#111419] border-slate-200 dark:border-[#1E232B] text-slate-700 dark:text-slate-300 hover:border-[#D4AF37]/40'
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name={`${q.id}-${quizRefreshAttempt}`}
+                            checked={checked}
+                            onChange={() => {
+                              setQuizAnswers((prev) => ({ ...prev, [q.id]: optIdx }));
+                              if (quizResult) setQuizResult(null);
+                            }}
+                            className="accent-[#D4AF37]"
+                          />
+                          <span>{opt}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+
+                  {qResult && !qResult.isCorrect && (
+                    <div className="mt-2 rounded-lg bg-rose-500/8 dark:bg-rose-950/30 border border-rose-500/30 px-3 py-2.5 text-xs space-y-1">
+                      <p className="font-semibold text-emerald-700 dark:text-emerald-300">
+                        Correct Answer: {qResult.correctAnswerText}
+                      </p>
+                      <p className="text-slate-700 dark:text-slate-300 leading-relaxed">
+                        <span className="font-semibold">Explanation:</span> {qResult.explanation}
+                      </p>
+                    </div>
+                  )}
+                </fieldset>
+              );
+            })}
 
             {quizResult && (
               <div
@@ -299,12 +395,30 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
                   {quizResult.correctCount}/{quizResult.total} correct) —{' '}
                   {quizResult.passed
                     ? 'Passed! Milestone Quiz credit added to Certificate Status.'
-                    : 'Minimum 80% required to pass. Review answers and retry.'}
+                    : 'Minimum 80% required to pass. Review the explanations above and retry or try new questions.'}
                 </span>
               </div>
             )}
 
             <div className="flex flex-wrap items-center justify-end gap-2.5">
+              {quizResult && (
+                <button
+                  type="button"
+                  onClick={handleRetryQuiz}
+                  className="px-3.5 py-2 rounded-lg border border-slate-300 dark:border-[#2A3347] text-slate-700 dark:text-slate-200 hover:border-[#D4AF37] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Retry</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleRefreshQuizQuestions}
+                className="px-3.5 py-2 rounded-lg border border-[#D4AF37]/45 text-[#8A6508] dark:text-[#F3DC8B] hover:bg-[#D4AF37]/10 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Refresh / Try New Questions</span>
+              </button>
               <button
                 type="submit"
                 className="px-4 py-2 rounded-lg bg-[#A8B8CC] hover:bg-[#B8C7DA] text-[#0B1016] text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
@@ -354,73 +468,82 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
             </div>
           ) : (
             <div className="space-y-2.5">
-              {filteredResources.map((item) => (
-                <div
-                  key={item.id}
-                  className="rounded-xl bg-slate-50 dark:bg-[#0D1014] border border-slate-200 dark:border-[#1E232B] px-3.5 py-3 flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-9 h-9 rounded-lg bg-amber-50 dark:bg-[#15181F] border border-[#D4AF37]/30 flex items-center justify-center shrink-0 text-[#9A740D] dark:text-[#D4AF37]">
-                      {item.kind === 'repo' ? (
-                        <FolderGit2 className="w-4 h-4" />
-                      ) : item.kind === 'code' ? (
-                        <FileCode2 className="w-4 h-4" />
-                      ) : (
-                        <FileText className="w-4 h-4" />
+              {filteredResources.map((item) => {
+                const safeHref = item.repoUrl && isSafeExternalHttpUrl(item.repoUrl) ? item.repoUrl : null;
+                return (
+                  <div
+                    key={item.id}
+                    className="rounded-xl bg-slate-50 dark:bg-[#0D1014] border border-slate-200 dark:border-[#1E232B] px-3.5 py-3 flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="w-9 h-9 rounded-lg bg-amber-50 dark:bg-[#15181F] border border-[#D4AF37]/30 flex items-center justify-center shrink-0 text-[#9A740D] dark:text-[#D4AF37]">
+                        {item.kind === 'video' ? (
+                          <Video className="w-4 h-4" />
+                        ) : item.kind === 'repo' ? (
+                          <FolderGit2 className="w-4 h-4" />
+                        ) : item.kind === 'code' ? (
+                          <FileCode2 className="w-4 h-4" />
+                        ) : (
+                          <FileText className="w-4 h-4" />
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-medium text-slate-900 dark:text-white truncate">
+                          {item.title}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {safeHref ? safeHref : `${item.filename} • ${item.sizeLabel}`}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyResource(item)}
+                        aria-label={`Copy ${item.filename}`}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-[#252B36] text-[11px] font-medium text-slate-700 dark:text-slate-300 hover:border-[#D4AF37]/50 flex items-center gap-1 cursor-pointer"
+                      >
+                        {copiedResourceId === item.id ? (
+                          <Check className="w-3.5 h-3.5 text-[#D4AF37]" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        <span className="hidden sm:inline">
+                          {copiedResourceId === item.id ? 'Copied' : 'Copy'}
+                        </span>
+                      </button>
+
+                      {safeHref && (
+                        <a
+                          href={safeHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-1.5 rounded-lg border border-[#D4AF37]/40 text-[11px] font-semibold text-[#8A6508] dark:text-[#E5C76B] hover:bg-[#D4AF37]/10 inline-flex items-center gap-1"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">
+                            {item.kind === 'video' ? 'Watch' : 'Open'}
+                          </span>
+                        </a>
                       )}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-xs sm:text-sm font-medium text-slate-900 dark:text-white truncate">
-                        {item.title}
-                      </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        {item.repoUrl ? item.repoUrl : `${item.filename} • ${item.sizeLabel}`}
-                      </p>
+
+                      {(!safeHref || item.sections.length > 0) && (
+                        <button
+                          type="button"
+                          disabled={downloadingId === item.id}
+                          onClick={() => handleDownloadResource(item)}
+                          aria-label={`Download ${item.filename}`}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#A8B8CC] hover:bg-[#B8C7DA] text-[#0B1016] text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>{downloadingId === item.id ? 'Saving...' : 'Download'}</span>
+                        </button>
+                      )}
                     </div>
                   </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleCopyResource(item)}
-                      aria-label={`Copy ${item.filename}`}
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-[#252B36] text-[11px] font-medium text-slate-700 dark:text-slate-300 hover:border-[#D4AF37]/50 flex items-center gap-1 cursor-pointer"
-                    >
-                      {copiedResourceId === item.id ? (
-                        <Check className="w-3.5 h-3.5 text-[#D4AF37]" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
-                      )}
-                      <span className="hidden sm:inline">
-                        {copiedResourceId === item.id ? 'Copied' : 'Copy'}
-                      </span>
-                    </button>
-
-                    {item.repoUrl && (
-                      <a
-                        href={item.repoUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="px-2.5 py-1.5 rounded-lg border border-[#D4AF37]/40 text-[11px] font-semibold text-[#8A6508] dark:text-[#E5C76B] hover:bg-[#D4AF37]/10 inline-flex items-center gap-1"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        <span className="hidden sm:inline">Repo</span>
-                      </a>
-                    )}
-
-                    <button
-                      type="button"
-                      disabled={downloadingId === item.id}
-                      onClick={() => handleDownloadResource(item)}
-                      aria-label={`Download ${item.filename}`}
-                      className="px-2.5 py-1.5 rounded-lg bg-[#A8B8CC] hover:bg-[#B8C7DA] text-[#0B1016] text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>{downloadingId === item.id ? 'Saving...' : 'Download'}</span>
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>
@@ -724,6 +847,68 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
                   {activeModule.assessmentNote}
                 </button>
               </section>
+
+              {/* Dedicated Inline Module Resources Section */}
+              <section
+                aria-label="Module Resources"
+                className="rounded-xl bg-white dark:bg-[#111419] border border-slate-200 dark:border-[#1E232B] p-4 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-[14px] font-semibold text-slate-900 dark:text-white">
+                    Resources — Module {activeModule.number}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('resources')}
+                    className="text-xs font-medium text-[#9A740D] dark:text-[#D4AF37] hover:underline cursor-pointer"
+                  >
+                    View all ({moduleResources.length})
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {moduleResources.slice(0, 4).map((resItem) => {
+                    const safeHref =
+                      resItem.repoUrl && isSafeExternalHttpUrl(resItem.repoUrl)
+                        ? resItem.repoUrl
+                        : null;
+                    return (
+                      <div
+                        key={`inline-${resItem.id}`}
+                        className="rounded-lg bg-slate-50 dark:bg-[#0D1014] border border-slate-200 dark:border-[#1E232B] px-3 py-2 flex items-center justify-between gap-2"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          {resItem.kind === 'video' ? (
+                            <Video className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+                          ) : (
+                            <FileText className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+                          )}
+                          <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
+                            {resItem.title}
+                          </span>
+                        </div>
+                        {safeHref ? (
+                          <a
+                            href={safeHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[11px] font-semibold text-[#9A740D] dark:text-[#F3DC8B] hover:underline shrink-0"
+                          >
+                            Open
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void handleDownloadResource(resItem)}
+                            className="text-[11px] font-semibold text-[#9A740D] dark:text-[#F3DC8B] hover:underline shrink-0 cursor-pointer"
+                          >
+                            PDF
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
             </div>
           )}
         </div>
@@ -953,6 +1138,56 @@ export const CoursesWorkspaceView: React.FC<CoursesWorkspaceViewProps> = ({
                     >
                       {activeModule.assessmentNote}
                     </button>
+                  </div>
+                  <div className="rounded-xl bg-white dark:bg-[#111419] border border-slate-200 dark:border-[#1E232B] p-4 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                        Resources — Module {activeModule.number}
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('resources')}
+                        className="text-xs font-medium text-[#9A740D] dark:text-[#D4AF37] hover:underline cursor-pointer"
+                      >
+                        All ({moduleResources.length})
+                      </button>
+                    </div>
+                    <div className="space-y-1.5">
+                      {moduleResources.slice(0, 3).map((resItem) => {
+                        const safeHref =
+                          resItem.repoUrl && isSafeExternalHttpUrl(resItem.repoUrl)
+                            ? resItem.repoUrl
+                            : null;
+                        return (
+                          <div
+                            key={`mob-inline-${resItem.id}`}
+                            className="rounded-lg bg-slate-50 dark:bg-[#0D1014] border border-slate-200 dark:border-[#1E232B] px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                          >
+                            <span className="text-slate-800 dark:text-slate-200 truncate">
+                              {resItem.title}
+                            </span>
+                            {safeHref ? (
+                              <a
+                                href={safeHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-semibold text-[#9A740D] dark:text-[#F3DC8B] shrink-0"
+                              >
+                                Open
+                              </a>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => void handleDownloadResource(resItem)}
+                                className="font-semibold text-[#9A740D] dark:text-[#F3DC8B] shrink-0 cursor-pointer"
+                              >
+                                PDF
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               )}

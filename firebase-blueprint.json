@@ -6,10 +6,11 @@
       "type": "object",
       "properties": {
         "userId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "fullName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "fullName": { "type": "string", "minLength": 3, "maxLength": 80 },
         "firstName": { "type": "string", "minLength": 1, "maxLength": 40 },
         "email": { "type": "string", "format": "email", "maxLength": 120 },
         "phone": { "type": "string", "minLength": 10, "maxLength": 20 },
+        "phoneVerified": { "type": "boolean" },
         "referralCode": { "type": "string", "minLength": 7, "maxLength": 16, "pattern": "^[a-z]{3}-[a-z0-9]{4,8}$" },
         "referredBy": { "type": ["string", "null"], "maxLength": 128 },
         "referredByCode": { "type": ["string", "null"], "maxLength": 16 },
@@ -133,6 +134,8 @@
         "bankHolderName": { "type": "string", "maxLength": 80 },
         "destinationLabel": { "type": "string", "minLength": 3, "maxLength": 120 },
         "status": { "type": "string", "enum": ["Processing", "Completed", "Failed"] },
+        "verificationStatus": { "type": "string", "enum": ["Verified", "Pending Verification", "Flagged", "On Hold"] },
+        "holdReason": { "type": "string", "maxLength": 200 },
         "transactionId": { "type": "string", "minLength": 4, "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -159,6 +162,7 @@
         "tag": { "type": "string", "enum": ["ANNOUNCEMENT", "RESOURCE UPDATE", "PAYOUT NOTICE"] },
         "title": { "type": "string", "minLength": 2, "maxLength": 120 },
         "body": { "type": "string", "minLength": 2, "maxLength": 1500 },
+        "targetAudience": { "type": "string", "maxLength": 80 },
         "createdByUid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
@@ -225,9 +229,11 @@
         "slotKey": { "type": "string", "minLength": 2, "maxLength": 64 },
         "category": { "type": "string", "enum": ["promo_brochure", "promo_startup", "promo_banners", "promo_swipes", "course_resource"] },
         "courseId": { "type": "string", "maxLength": 64 },
+        "moduleId": { "type": "string", "maxLength": 64 },
+        "moduleTitle": { "type": "string", "maxLength": 140 },
         "title": { "type": "string", "minLength": 2, "maxLength": 140 },
         "description": { "type": "string", "maxLength": 600 },
-        "kind": { "type": "string", "enum": ["pdf", "banner", "swipe", "link"] },
+        "kind": { "type": "string", "enum": ["pdf", "banner", "swipe", "link", "video"] },
         "filename": { "type": "string", "maxLength": 140 },
         "url": { "type": "string", "maxLength": 600 },
         "sections": { "type": "array", "maxItems": 25, "items": { "type": "string", "maxLength": 600 } },
@@ -253,6 +259,111 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "targetUid", "title", "body", "kind", "read", "createdAt"]
+    },
+    "AdminCourse": {
+      "title": "AdminCourse",
+      "description": "Admin-managed course curriculum, published state, and AI quiz configuration.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "tierNumber": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "minTierId": { "type": "string", "enum": ["startup", "standard", "creator", "pro", "premium"] },
+        "modulesCount": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "videosCount": { "type": "integer", "minimum": 1, "maximum": 500 },
+        "published": { "type": "boolean" },
+        "aiQuizEnabled": { "type": "boolean" },
+        "aiQuizSessionsCount": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+        "modulesSummary": { "type": "array", "maxItems": 30, "items": { "type": "string", "maxLength": 240 } },
+        "updatedByUid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "title",
+        "tierNumber",
+        "minTierId",
+        "modulesCount",
+        "videosCount",
+        "published",
+        "aiQuizEnabled",
+        "aiQuizSessionsCount",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BrandCampaign": {
+      "title": "BrandCampaign",
+      "description": "Sponsored brand ad campaign embedded in student/affiliate portals.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partnerName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "badgeLabel": { "type": "string", "minLength": 2, "maxLength": 48 },
+        "adType": { "type": "string", "enum": ["Banner Ad", "Text & Video Ad", "Sidebar Banner", "Sponsored Link"] },
+        "placement": { "type": "string", "enum": ["Student Dashboard & Course Sidebar", "Payout Page & Affiliate Toolkit", "Creative Toolkit Tab"] },
+        "clickRate": { "type": "number", "minimum": 0, "maximum": 100 },
+        "earningsInr": { "type": "integer", "minimum": 0, "maximum": 100000000 },
+        "targetUrl": { "type": "string", "maxLength": 600 },
+        "status": { "type": "string", "enum": ["Active", "Paused", "Pending Approval"] },
+        "accentColor": { "type": "string", "maxLength": 24 },
+        "updatedByUid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "partnerName",
+        "badgeLabel",
+        "adType",
+        "placement",
+        "clickRate",
+        "earningsInr",
+        "targetUrl",
+        "status",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AffiliateOverride": {
+      "title": "AffiliateOverride",
+      "description": "Admin-managed per-affiliate custom override, bonus ₹, and account flag controls.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customDirectBonusPercent": { "type": "integer", "minimum": 0, "maximum": 16 },
+        "customBonusInr": { "type": "integer", "minimum": 0, "maximum": 100000 },
+        "flagStatus": { "type": "string", "enum": ["Active", "Flagged", "Hold"] },
+        "notes": { "type": "string", "maxLength": 300 },
+        "updatedByUid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "customDirectBonusPercent", "customBonusInr", "flagStatus", "updatedByUid", "updatedAt"]
+    },
+    "AdminGlobalSettings": {
+      "title": "AdminGlobalSettings",
+      "description": "Global Admin switches including AI Quiz Automation toggle.",
+      "type": "object",
+      "properties": {
+        "aiAutoQuizEnabled": { "type": "boolean" },
+        "minWithdrawalInr": { "type": "integer", "minimum": 1, "maximum": 50000 },
+        "referralsRequiredToUnlock": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "passiveOverridePercent": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "maintenanceBanner": { "type": "string", "maxLength": 240 },
+        "updatedByUid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "aiAutoQuizEnabled",
+        "minWithdrawalInr",
+        "referralsRequiredToUnlock",
+        "passiveOverridePercent",
+        "updatedByUid",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -299,6 +410,22 @@
     "/withdrawals/{withdrawalId}": {
       "schema": { "$ref": "#/entities/WithdrawalRequest" },
       "description": "Affiliate INR payout requests and transaction history scoped to owner & admin."
+    },
+    "/adminCourses/{courseId}": {
+      "schema": { "$ref": "#/entities/AdminCourse" },
+      "description": "Admin-managed courses, module counts, published status, and AI quiz config."
+    },
+    "/brandCampaigns/{campaignId}": {
+      "schema": { "$ref": "#/entities/BrandCampaign" },
+      "description": "Brand Advertisement Tool sponsored placements visible in Student/Affiliate portals when Active."
+    },
+    "/affiliateOverrides/{userId}": {
+      "schema": { "$ref": "#/entities/AffiliateOverride" },
+      "description": "Admin-only affiliate override adjustments, bonuses, and flag status."
+    },
+    "/adminSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/AdminGlobalSettings" },
+      "description": "Platform-wide configuration flags managed by Admin."
     }
   }
 }

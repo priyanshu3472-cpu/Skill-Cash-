@@ -70,3 +70,74 @@ test('Payment bypass paths (confirmPreview & preview fallback) are completely re
   assert.equal(/mode:\s*'preview'/.test(serverContent), false);
   assert.match(serverContent, /\/api\/payments\/validate-receipt/);
 });
+
+test('Admin login verification and auth/unauthorized-domain handling are properly wired', () => {
+  const serviceContent = fs.readFileSync(
+    new URL('./src/services/educashRealtime.ts', import.meta.url).pathname,
+    'utf8',
+  );
+  const authContent = fs.readFileSync(
+    new URL('./src/components/AuthPage.tsx', import.meta.url).pathname,
+    'utf8',
+  );
+  const shellContent = fs.readFileSync(
+    new URL('./src/components/dashboard/DashboardShell.tsx', import.meta.url).pathname,
+    'utf8',
+  );
+
+  assert.match(serviceContent, /FOUNDER_ADMIN_EMAIL\s*=\s*'priyanshu3472@gmail\.com'/);
+  assert.match(serviceContent, /emailVerified\s*&&\s*email[\s\S]*FOUNDER_ADMIN_EMAIL/);
+  assert.match(authContent, /auth\/unauthorized-domain/);
+  assert.match(authContent, /sendPasswordResetEmail/);
+  assert.match(authContent, /Verify & Open Admin Panel/);
+  assert.match(shellContent, /useState<DashboardTab>\(isAdmin \? 'admin' : 'home'\)/);
+});
+
+test('Admin Workspace collections enforce strict Admin-only writes and /api/admin middleware', () => {
+  assert.match(rulesContent, /match\s*\/adminCourses\/\{courseId\}[\s\S]*allow create:\s*if isAdmin\(\)/);
+  assert.match(rulesContent, /match\s*\/brandCampaigns\/\{campaignId\}[\s\S]*allow create:\s*if isAdmin\(\)/);
+  assert.match(rulesContent, /match\s*\/affiliateOverrides\/\{userId\}[\s\S]*allow create, update:\s*if isAdmin\(\)/);
+  assert.match(rulesContent, /match\s*\/adminSettings\/\{settingId\}[\s\S]*allow create, update:\s*if isAdmin\(\)/);
+  assert.match(rulesContent, /allow list:\s*if isSignedIn\(\)\s*&&\s*\(isAdmin\(\)\s*\|\|\s*resource\.data\.published == true\)/);
+  assert.match(rulesContent, /allow list:\s*if isSignedIn\(\)\s*&&\s*\(isAdmin\(\)\s*\|\|\s*resource\.data\.status == 'Active'\)/);
+  assert.match(serverContent, /requireAdminAuth/);
+  assert.match(serverContent, /\/api\/admin\/generate-quiz/);
+});
+
+test('OTP/SMS gateway code is completely removed while 10-digit phone and full name checks stay enforced', () => {
+  const authContent = fs.readFileSync(
+    new URL('./src/components/AuthPage.tsx', import.meta.url).pathname,
+    'utf8',
+  );
+  const profileContent = fs.readFileSync(
+    new URL('./src/components/dashboard/ProfileAccountView.tsx', import.meta.url).pathname,
+    'utf8',
+  );
+  const serviceContent = fs.readFileSync(
+    new URL('./src/services/educashRealtime.ts', import.meta.url).pathname,
+    'utf8',
+  );
+  const envExampleContent = fs.readFileSync(
+    new URL('./.env.example', import.meta.url).pathname,
+    'utf8',
+  );
+
+  // Zero SMS / OTP endpoints, Fast2SMS, or Twilio logic anywhere
+  assert.equal(/\/api\/auth\/send-phone-otp|\/api\/auth\/verify-phone-otp/.test(serverContent), false);
+  assert.equal(/FAST2SMS_API_KEY|TWILIO_ACCOUNT_SID|TWILIO_AUTH_TOKEN|TWILIO_PHONE_NUMBER/i.test(serverContent), false);
+  assert.equal(/FAST2SMS_API_KEY|TWILIO_ACCOUNT_SID|TWILIO_AUTH_TOKEN|TWILIO_PHONE_NUMBER/i.test(envExampleContent), false);
+  assert.equal(/Send OTP|Verify OTP|phoneVerificationToken|\/api\/auth\/send-phone-otp/i.test(authContent), false);
+  assert.equal(/Send OTP|Verify OTP|\/api\/auth\/send-phone-otp/i.test(profileContent), false);
+  assert.equal(/phoneVerificationToken/.test(modalContent), false);
+  assert.equal(/phoneVerified/.test(serviceContent), false);
+
+  // Mandatory 10-digit Indian phone and strict full name checks remain enforced
+  assert.match(serverContent, /validateIndianPhone/);
+  assert.match(serverContent, /validateFullName/);
+  assert.match(authContent, /validateIndianPhone/);
+  assert.match(authContent, /validateFullName/);
+  assert.match(rulesContent, /data\.phone\.size\(\)\s*>=\s*10/);
+  assert.match(rulesContent, /data\.fullName\.size\(\)\s*>=\s*3/);
+  assert.match(rulesContent, /'moduleId',\s*'moduleTitle'/);
+  assert.match(rulesContent, /'video'/);
+});

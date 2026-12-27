@@ -1,3 +1,5 @@
+import { validateFullName, validateIndianPhone } from './authValidation';
+
 export interface SecurityPreferences {
   twoFactorEnabled: boolean;
   loginAlertsEnabled: boolean;
@@ -71,14 +73,10 @@ export function parseCurrentDeviceLabel(userAgent: string): string {
 }
 
 export function validateProfileEditForm(fullName: string, phone: string): string | null {
-  const trimmedName = fullName.trim();
-  if (trimmedName.length < 2 || trimmedName.length > 80) {
-    return 'Enter your full name (2 to 80 characters).';
-  }
-  const trimmedPhone = phone.trim();
-  if (!/^[6-9]\d{9}$/.test(trimmedPhone)) {
-    return 'Enter a valid 10-digit Indian mobile number.';
-  }
+  const nameErr = validateFullName(fullName);
+  if (nameErr) return nameErr;
+  const phoneErr = validateIndianPhone(phone);
+  if (phoneErr) return phoneErr;
   return null;
 }
 

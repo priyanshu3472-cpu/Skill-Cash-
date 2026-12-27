@@ -1,10 +1,20 @@
 import 'dotenv/config';
 import express, { type Request, type Response } from 'express';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
+import { GoogleGenAI } from '@google/genai';
 import type { TierId } from './src/utils/affiliateEngine';
+import { verifyFirebaseAdminBearerHeader } from './src/utils/adminAuth';
+import { buildFallbackPracticeQuiz } from './src/utils/adminWorkspace';
+import {
+  normalizeFullName,
+  normalizeIndianPhone,
+  validateFullName,
+  validateIndianPhone,
+} from './src/utils/authValidation';
 import {
   buildServerOrderSettlement,
   createPaymentReceipt,
@@ -186,18 +196,22 @@ async function createApp() {
         return res.status(400).json({ ok: false, error: 'Invalid course pack selected.' });
       }
 
-      const buyerName = String(body.buyerName ?? '').trim().slice(0, 80);
-      const buyerEmail = String(body.buyerEmail ?? '').trim().toLowerCase().slice(0, 120);
-      const buyerPhone = String(body.buyerPhone ?? '').replace(/\D/g, '').slice(0, 10);
-
-      if (buyerName.length < 2) {
-        return res.status(400).json({ ok: false, error: 'Full name is required for payment.' });
+      const rawBuyerName = String(body.buyerName ?? '').trim().slice(0, 80);
+      const nameError = validateFullName(rawBuyerName);
+      if (nameError) {
+        return res.status(400).json({ ok: false, error: nameError });
       }
+      const buyerName = normalizeFullName(rawBuyerName);
+      const buyerEmail = String(body.buyerEmail ?? '').trim().toLowerCase().slice(0, 120);
+      const rawPhone = String(body.buyerPhone ?? '');
+      const phoneError = validateIndianPhone(rawPhone);
+      if (phoneError) {
+        return res.status(400).json({ ok: false, error: phoneError });
+      }
+      const buyerPhone = normalizeIndianPhone(rawPhone);
+
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail)) {
         return res.status(400).json({ ok: false, error: 'Valid email address is required for payment.' });
-      }
-      if (!/^[6-9]\d{9}$/.test(buyerPhone)) {
-        return res.status(400).json({ ok: false, error: 'Valid 10-digit Indian mobile number is required.' });
       }
 
       const packId: TierId = body.packId;
@@ -483,16 +497,172 @@ async function createApp() {
     });
   });
 
+  // Strict Server-Side Admin API Guard (verifies signed Firebase JWT + verified Founder email)
+  const requireAdminAuth = async (
+    req: Request,
+    res: Response,
+    next: () => void,
+  ) => {
+    const authResult = await verifyFirebaseAdminBearerHeader(req.header('authorization'));
+    if (!authResult.ok) {
+      return res.status(authResult.status).json({ ok: false, error: authResult.error });
+    }
+    (req as Request & { adminUser?: { uid: string; email: string } }).adminUser = {
+      uid: authResult.uid,
+      email: authResult.email,
+    };
+    return next();
+  };
+
+  app.get('/api/admin/session', requireAdminAuth, (req: Request, res: Response) => {
+    const adminUser = (req as Request & { adminUser?: { uid: string; email: string } }).adminUser;
+    return res.json({ ok: true, isAdmin: true, adminUser });
+  });
+
+  app.post('/api/admin/generate-quiz', requireAdminAuth, async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const courseTitle = String(body.courseTitle ?? '').trim().slice(0, 140);
+    const modules = Array.isArray(body.modules)
+      ? body.modules.map((m) => String(m).trim().slice(0, 120)).filter(Boolean).slice(0, 12)
+      : [];
+
+    if (courseTitle.length < 3) {
+      return res.status(400).json({ ok: false, error: 'Course title is required to generate a practice quiz.' });
+    }
+
+    const apiKey = (process.env.GEMINI_API_KEY ?? '').trim();
+    if (!apiKey) {
+      return res.json({
+        ok: true,
+        source: 'curriculum-engine',
+        questions: buildFallbackPracticeQuiz(courseTitle, modules),
+      });
+    }
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        store: false,
+        system_instruction:
+          'You generate concise, practical 3-question multiple-choice quizzes for an Indian digital skills and affiliate marketing EdTech platform called EduCash. Return crisp, accurate questions.',
+        input: `Course: ${courseTitle}\nModules: ${modules.join(', ') || 'Core Fundamentals'}\nGenerate 3 multiple-choice questions with 4 options each, correctIndex (0-3), and a 1-sentence explanation.`,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                question: { type: 'string' },
+                options: { type: 'array', items: { type: 'string' } },
+                correctIndex: { type: 'integer' },
+                explanation: { type: 'string' },
+              },
+              required: ['question', 'options', 'correctIndex', 'explanation'],
+            },
+          },
+        },
+      });
+
+      const raw = interaction.output_text?.trim() || '[]';
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return res.json({ ok: true, source: 'gemini-ai', questions: parsed.slice(0, 5) });
+      }
+      return res.json({
+        ok: true,
+        source: 'curriculum-engine',
+        questions: buildFallbackPracticeQuiz(courseTitle, modules),
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Quiz generation failed.';
+      return res.status(502).json({ ok: false, error: message });
+    }
+  });
+
+  const cliPortArg = (() => {
+    const argv = process.argv.slice(2);
+    for (let i = 0; i < argv.length; i += 1) {
+      const arg = argv[i];
+      if (arg === '--port' && argv[i + 1]) {
+        const parsed = Number(argv[i + 1]);
+        if (Number.isInteger(parsed) && parsed > 0 && parsed < 65536) return parsed;
+      } else if (arg.startsWith('--port=')) {
+        const parsed = Number(arg.slice('--port='.length));
+        if (Number.isInteger(parsed) && parsed > 0 && parsed < 65536) return parsed;
+      }
+    }
+    return null;
+  })();
+
+  const envPort = Number(process.env.PORT);
+  const port =
+    cliPortArg ??
+    (process.env.NODE_ENV !== 'production' && envPort === 8080
+      ? 3000
+      : Number.isInteger(envPort) && envPort > 0
+        ? envPort
+        : 3000);
+
+  const cliHostArg = (() => {
+    const argv = process.argv.slice(2);
+    for (let i = 0; i < argv.length; i += 1) {
+      const arg = argv[i];
+      if (arg === '--host' && argv[i + 1]) return argv[i + 1];
+      if (arg.startsWith('--host=')) return arg.slice('--host='.length);
+    }
+    return null;
+  })();
+  const host = cliHostArg || '0.0.0.0';
+
+  const httpServer = http.createServer(app);
+
   if (process.env.NODE_ENV !== 'production') {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
+    const hmrOption = process.env.DISABLE_HMR === 'true' ? false : { server: httpServer };
+    let viteMiddleware: express.RequestHandler | null = null;
+    const viteReady = import('vite')
+      .then(({ createServer: createViteServer }) =>
+        createViteServer({
+          server: { middlewareMode: true, hmr: hmrOption },
+          appType: 'spa',
+        }),
+      )
+      .then((vite) => {
+        viteMiddleware = vite.middlewares;
+      })
+      .catch((err) => {
+        console.error('Failed to initialize Vite dev middleware:', err);
+        process.exit(1);
+      });
+
+    app.use(async (req, res, next) => {
+      if (!viteMiddleware) {
+        await viteReady;
+      }
+      if (viteMiddleware) {
+        return viteMiddleware(req, res, next);
+      }
+      return next();
     });
-    app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.webmanifest')) {
+            res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+          } else if (path.basename(filePath) === 'sw.js' || path.basename(filePath) === 'registerSW.js') {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          }
+        },
+      }),
+    );
     app.get('*', (_req: Request, res: Response) => {
       const indexHtml = path.join(distDir, 'index.html');
       if (fs.existsSync(indexHtml)) {
@@ -502,10 +672,17 @@ async function createApp() {
     });
   }
 
-  const port = Number(process.env.PORT || 3000);
-  app.listen(port, '0.0.0.0', () => {
-    console.log(`EduCash server listening on http://0.0.0.0:${port}`);
+  httpServer.on('error', (err) => {
+    console.error(`EduCash server failed to listen on ${host}:${port}:`, err);
+    process.exit(1);
+  });
+
+  httpServer.listen(port, host, () => {
+    console.log(`EduCash server listening on http://${host}:${port}`);
   });
 }
 
-void createApp();
+createApp().catch((err) => {
+  console.error('EduCash server startup error:', err);
+  process.exit(1);
+});

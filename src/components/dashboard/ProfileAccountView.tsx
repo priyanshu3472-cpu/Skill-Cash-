@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Copy,
+  FileText,
   Globe,
   Hourglass,
   KeyRound,
@@ -26,6 +27,12 @@ import {
 } from 'lucide-react';
 import { auth } from '../../lib/firebase';
 import type { UserAccount } from '../../utils/affiliateEngine';
+import { LegalTermsModal } from '../LegalTermsModal';
+import { PWAInstallButton } from '../PWAInstallButton';
+import {
+  normalizeFullName,
+  normalizeIndianPhone,
+} from '../../utils/authValidation';
 import {
   DEFAULT_APP_PREFS,
   DEFAULT_SECURITY_PREFS,
@@ -115,6 +122,7 @@ export const ProfileAccountView: React.FC<ProfileAccountViewProps> = ({
   // Toast & modal overlays
   const [copiedToastVisible, setCopiedToastVisible] = useState(false);
   const [leaderboardOverlayOpen, setLeaderboardOverlayOpen] = useState(false);
+  const [legalTopic, setLegalTopic] = useState<string | null>(null);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -213,17 +221,21 @@ export const ProfileAccountView: React.FC<ProfileAccountViewProps> = ({
     window.setTimeout(() => setCopiedToastVisible(false), 2400);
   };
 
+  const cleanEditPhone = normalizeIndianPhone(editPhone);
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setProfileFeedback(null);
-    const err = validateProfileEditForm(editName, editPhone);
+    const normalizedName = normalizeFullName(editName);
+    setEditName(normalizedName);
+    const err = validateProfileEditForm(normalizedName, cleanEditPhone);
     if (err) {
       setProfileFeedback({ ok: false, text: err });
       return;
     }
     setProfileSaving(true);
     try {
-      await onUpdateProfile(editName.trim(), editPhone.trim());
+      await onUpdateProfile(normalizedName, cleanEditPhone);
       setProfileFeedback({ ok: true, text: 'Profile details updated successfully.' });
     } catch (error) {
       setProfileFeedback({
@@ -334,13 +346,14 @@ export const ProfileAccountView: React.FC<ProfileAccountViewProps> = ({
                 htmlFor="profile-full-name"
                 className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5"
               >
-                Full Name
+                Full Name (First &amp; Last Name)
               </label>
               <input
                 id="profile-full-name"
                 type="text"
                 value={editName}
                 onChange={(e) => setEditName(e.target.value)}
+                onBlur={() => setEditName((prev) => normalizeFullName(prev))}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#0B0E14] border border-slate-200 dark:border-[#242E42] focus:border-[#D4AF37] focus:outline-none text-sm text-slate-900 dark:text-white"
               />
             </div>
@@ -350,11 +363,12 @@ export const ProfileAccountView: React.FC<ProfileAccountViewProps> = ({
                 htmlFor="profile-phone"
                 className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5"
               >
-                Mobile Number
+                Mobile Number (10-digit)
               </label>
               <input
                 id="profile-phone"
                 type="tel"
+                maxLength={13}
                 value={editPhone}
                 onChange={(e) => setEditPhone(e.target.value)}
                 placeholder="9876543210"
@@ -708,23 +722,33 @@ export const ProfileAccountView: React.FC<ProfileAccountViewProps> = ({
           </p>
         )}
 
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="submit"
-            className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E5B84B] text-[#0B0E14] font-bold text-xs sm:text-sm cursor-pointer"
-          >
-            Save Preferences
-          </button>
-          {isAdmin && (
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div className="flex flex-wrap items-center gap-3">
             <button
-              type="button"
-              onClick={onOpenAdmin}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/45 text-xs sm:text-sm font-semibold text-[#8A6508] dark:text-[#F3DC8B] cursor-pointer"
+              type="submit"
+              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E5B84B] text-[#0B0E14] font-bold text-xs sm:text-sm cursor-pointer"
             >
-              <ShieldCheck className="w-4 h-4 text-[#D4AF37]" />
-              <span>Admin Panel</span>
+              Save Preferences
             </button>
-          )}
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={onOpenAdmin}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/45 text-xs sm:text-sm font-semibold text-[#8A6508] dark:text-[#F3DC8B] cursor-pointer"
+              >
+                <ShieldCheck className="w-4 h-4 text-[#D4AF37]" />
+                <span>Admin Panel</span>
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setLegalTopic('Terms & Conditions')}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#9A740D] dark:text-[#F3DC8B] hover:underline cursor-pointer"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>Terms &amp; Conditions</span>
+          </button>
         </div>
       </form>
     </div>
@@ -878,7 +902,30 @@ export const ProfileAccountView: React.FC<ProfileAccountViewProps> = ({
         <ChevronRight className="w-4 h-4 text-[#D4AF37]/80 shrink-0" />
       </button>
 
-      {/* 7. Log out */}
+      {/* 7. Terms & Conditions */}
+      <button
+        type="button"
+        onClick={() => setLegalTopic('Terms & Conditions')}
+        className="w-full min-h-[62px] px-4 sm:px-5 py-3.5 bg-white/70 dark:bg-[#121824]/90 hover:bg-slate-50 dark:hover:bg-[#161E2E] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+      >
+        <div className="flex items-center gap-3.5 min-w-0">
+          <FileText className="w-5 h-5 text-[#D4AF37] shrink-0" strokeWidth={1.85} />
+          <div className="min-w-0">
+            <p className="text-[15px] font-semibold text-slate-900 dark:text-white leading-snug truncate">
+              Terms &amp; Conditions
+            </p>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 truncate">
+              Partner compliance, payout rules &amp; legal policies
+            </p>
+          </div>
+        </div>
+        <ChevronRight className="w-4 h-4 text-[#D4AF37]/80 shrink-0" />
+      </button>
+
+      {/* Install EduCash App (hidden automatically when running standalone) */}
+      <PWAInstallButton variant="account-row" />
+
+      {/* 8. Log out */}
       <button
         type="button"
         onClick={() => setLogoutConfirmOpen(true)}
@@ -1052,6 +1099,7 @@ export const ProfileAccountView: React.FC<ProfileAccountViewProps> = ({
           </div>
         </div>
       )}
+      <LegalTermsModal topic={legalTopic} onClose={() => setLegalTopic(null)} />
     </div>
   );
 };
