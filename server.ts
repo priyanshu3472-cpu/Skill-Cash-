@@ -25,6 +25,7 @@ import {
   verifyPaymentReceipt,
 } from './src/utils/famGateway';
 import { isAllowedPaymentCorsOrigin } from './src/utils/paymentClient';
+import { injectOriginSeoMeta, resolvePublicOriginFromHeaders } from './src/utils/seoMetadata';
 
 dotenv.config();
 try {
@@ -722,19 +723,32 @@ async function createApp() {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(
       express.static(distDir, {
+        index: false,
         setHeaders: (res, filePath) => {
           if (filePath.endsWith('.webmanifest')) {
             res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
           } else if (path.basename(filePath) === 'sw.js' || path.basename(filePath) === 'registerSW.js') {
             res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          } else if (path.basename(filePath) === 'og-share.jpg') {
+            res.setHeader('Content-Type', 'image/jpeg');
+            res.setHeader('Cache-Control', 'public, max-age=86400');
           }
         },
       }),
     );
-    app.get('*', (_req: Request, res: Response) => {
-      const indexHtml = path.join(distDir, 'index.html');
-      if (fs.existsSync(indexHtml)) {
-        return res.sendFile(indexHtml);
+    app.get('*', (req: Request, res: Response) => {
+      const indexHtmlPath = path.join(distDir, 'index.html');
+      if (fs.existsSync(indexHtmlPath)) {
+        const rawHtml = fs.readFileSync(indexHtmlPath, 'utf8');
+        const publicOrigin = resolvePublicOriginFromHeaders({
+          appUrl: process.env.APP_URL,
+          forwardedHost: req.headers['x-forwarded-host'],
+          host: req.get('host'),
+          forwardedProto: req.headers['x-forwarded-proto'],
+          protocol: req.protocol,
+        });
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        return res.send(injectOriginSeoMeta(rawHtml, publicOrigin));
       }
       return res.status(404).send('Build output not found.');
     });

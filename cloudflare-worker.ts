@@ -12,6 +12,7 @@ import {
   validateIndianPhone,
 } from './src/utils/authValidation';
 import { isAllowedPaymentCorsOrigin } from './src/utils/paymentClient';
+import { injectOriginSeoMeta } from './src/utils/seoMetadata';
 
 interface WorkerEnv {
   FAMGATEWAY_SECRET_KEY?: string;
@@ -152,7 +153,20 @@ export default {
     const cors = buildCorsHeaders(request, env.APP_URL);
 
     if (!url.pathname.startsWith('/api/')) {
-      return env.ASSETS.fetch(request);
+      const assetResponse = await env.ASSETS.fetch(request);
+      const contentType = assetResponse.headers.get('content-type') || '';
+      if (contentType.includes('text/html') && request.method === 'GET') {
+        const html = await assetResponse.text();
+        const rewritten = injectOriginSeoMeta(html, url.origin);
+        const headers = new Headers(assetResponse.headers);
+        headers.delete('content-length');
+        return new Response(rewritten, {
+          status: assetResponse.status,
+          statusText: assetResponse.statusText,
+          headers,
+        });
+      }
+      return assetResponse;
     }
 
     if (request.method === 'OPTIONS') {
