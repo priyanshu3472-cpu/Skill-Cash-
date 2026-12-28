@@ -33,6 +33,7 @@ interface FamGatewayOrderResponse {
   upiIntent: string;
   checkoutUrl: string | null;
   qrDataUrl: string;
+  sessionToken?: string;
   error?: string;
 }
 
@@ -116,6 +117,9 @@ export const FamGatewayCheckoutModal: React.FC<FamGatewayCheckoutModalProps> = (
     setError(null);
     try {
       const qs = new URLSearchParams({ orderId: order.orderId });
+      if (order.sessionToken) {
+        qs.set('token', order.sessionToken);
+      }
       const result = await fetchPaymentJson<{
         ok: boolean;
         status?: 'PENDING' | 'SUCCESS' | 'FAILED';

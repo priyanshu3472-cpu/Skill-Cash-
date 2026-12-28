@@ -119,13 +119,18 @@ export async function fetchPaymentJson<T extends { ok?: boolean; error?: string 
     configuredBaseUrl: envConfigured,
   });
 
-  let lastError = 'Unable to reach FamGateway UPI payment service. Please check your connection and retry.';
+  let lastError = 'Unable to reach FamGateway UPI payment service. Check your internet and tap Retry.';
   let lastStatus = 0;
+  let sawStaticHostFallback = false;
 
   for (const base of candidates) {
     const targetUrl = base ? `${base}${normalizedPath}` : normalizedPath;
+    const isCrossOrigin = Boolean(base);
     try {
-      const res = await fetch(targetUrl, init);
+      const res = await fetch(targetUrl, {
+        ...init,
+        credentials: init?.credentials ?? (isCrossOrigin ? 'omit' : 'same-origin'),
+      });
       lastStatus = res.status;
       const contentType = res.headers.get('content-type') ?? '';
       const rawText = await res.text();
@@ -134,7 +139,12 @@ export async function fetchPaymentJson<T extends { ok?: boolean; error?: string 
       // Static SPA hosts return index.html (200 text/html) or 404/405 for /api/*; fall through to backend base.
       if (!parsed.ok) {
         if (res.status === 404 || res.status === 405 || contentType.includes('text/html') || res.ok) {
-          lastError = 'Static frontend detected without local payment API; retrying live gateway...';
+          if (!isCrossOrigin) {
+            sawStaticHostFallback = true;
+          }
+          lastError = sawStaticHostFallback
+            ? 'Payment backend is not active on this domain yet. Deploy the Cloudflare Worker API with FAMGATEWAY_SECRET_KEY or open the live AI Studio app URL.'
+            : 'Payment gateway returned HTML instead of JSON. Please retry.';
           continue;
         }
         lastError = `Payment server returned an unexpected response (${res.status}).`;
@@ -150,10 +160,13 @@ export async function fetchPaymentJson<T extends { ok?: boolean; error?: string 
         resolvedBaseUrl: base,
       };
     } catch {
-      lastError = 'Unable to reach FamGateway UPI payment service. Check your internet and tap Retry.';
+      lastError = sawStaticHostFallback
+        ? 'Payment backend is not active on this domain yet. Deploy the Cloudflare Worker API with FAMGATEWAY_SECRET_KEY or open the live AI Studio app URL.'
+        : 'Unable to reach FamGateway UPI payment service. Check your internet and tap Retry.';
     }
   }
 
+  rememberedPaymentBase = null;
   return {
     ok: false,
     status: lastStatus,

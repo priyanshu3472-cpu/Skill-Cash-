@@ -85,3 +85,41 @@ test('fetchPaymentJson falls back cleanly when static host serves SPA HTML on /a
     resetRememberedPaymentBase();
   }
 });
+
+test('fetchPaymentJson surfaces actionable missing-backend diagnostic instead of misleading network message when static host falls through', async () => {
+  resetRememberedPaymentBase();
+  const originalFetch = globalThis.fetch;
+  const originalWindow = (globalThis as { window?: unknown }).window;
+
+  (globalThis as { window?: unknown }).window = {
+    location: {
+      hostname: 'skill-cash.biou.workers.dev',
+      origin: 'https://skill-cash.biou.workers.dev',
+    },
+  };
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.startsWith('/api/')) {
+      return new Response('<!doctype html><html><body>SPA</body></html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      });
+    }
+    throw new TypeError('Failed to fetch');
+  }) as typeof fetch;
+
+  try {
+    const res = await fetchPaymentJson<{ ok: boolean }>('/api/payments/create-order', { method: 'POST' });
+    assert.equal(res.ok, false);
+    assert.match(res.error ?? '', /Cloudflare Worker API|FAMGATEWAY_SECRET_KEY/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = originalWindow;
+    }
+    resetRememberedPaymentBase();
+  }
+});
