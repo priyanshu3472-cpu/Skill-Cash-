@@ -4,11 +4,13 @@ import {
   ExternalLink,
   Loader2,
   QrCode,
+  RotateCcw,
   ShieldCheck,
   Smartphone,
   X,
 } from 'lucide-react';
 import { formatWholeRupees, getTierById, type TierId } from '../utils/affiliateEngine';
+import { fetchPaymentJson } from '../utils/paymentClient';
 
 export interface ClientPaymentReceipt {
   orderId: string;
@@ -64,6 +66,7 @@ export const FamGatewayCheckoutModal: React.FC<FamGatewayCheckoutModalProps> = (
   const [order, setOrder] = useState<FamGatewayOrderResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmedUtr, setConfirmedUtr] = useState<string | null>(null);
+  const [retryToken, setRetryToken] = useState(0);
 
   const pack = getTierById(packId);
 
@@ -79,39 +82,31 @@ export const FamGatewayCheckoutModal: React.FC<FamGatewayCheckoutModalProps> = (
     const initOrder = async () => {
       setLoadingOrder(true);
       setError(null);
-      try {
-        const res = await fetch('/api/payments/create-order', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            packId,
-            buyerName,
-            buyerEmail,
-            buyerPhone,
-            userId,
-          }),
-        });
-        const data = (await res.json()) as FamGatewayOrderResponse;
-        if (cancelled) return;
-        if (!res.ok || !data.ok) {
-          setError(data.error || 'Could not initialize UPI checkout.');
-        } else {
-          setOrder(data);
-        }
-      } catch {
-        if (!cancelled) {
-          setError('Network error initializing FamGateway UPI checkout.');
-        }
-      } finally {
-        if (!cancelled) setLoadingOrder(false);
+      const result = await fetchPaymentJson<FamGatewayOrderResponse>('/api/payments/create-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          packId,
+          buyerName,
+          buyerEmail,
+          buyerPhone,
+          userId,
+        }),
+      });
+      if (cancelled) return;
+      if (!result.ok || !result.data) {
+        setError(result.error || 'Could not initialize UPI checkout. Please tap Retry.');
+      } else {
+        setOrder(result.data);
       }
+      setLoadingOrder(false);
     };
 
     void initOrder();
     return () => {
       cancelled = true;
     };
-  }, [isOpen, packId, buyerName, buyerEmail, buyerPhone, userId]);
+  }, [isOpen, packId, buyerName, buyerEmail, buyerPhone, userId, retryToken]);
 
   if (!isOpen) return null;
 
@@ -121,18 +116,20 @@ export const FamGatewayCheckoutModal: React.FC<FamGatewayCheckoutModalProps> = (
     setError(null);
     try {
       const qs = new URLSearchParams({ orderId: order.orderId });
-      const res = await fetch(`/api/payments/verify-order?${qs.toString()}`);
-      const data = (await res.json()) as {
+      const result = await fetchPaymentJson<{
         ok: boolean;
         status?: 'PENDING' | 'SUCCESS' | 'FAILED';
         utrNumber?: string | null;
         paymentReceipt?: ClientPaymentReceipt | null;
         error?: string;
-      };
-      if (!res.ok || !data.ok) {
-        setError(data.error || 'Unable to verify payment status.');
+      }>(`/api/payments/verify-order?${qs.toString()}`);
+
+      if (!result.ok || !result.data) {
+        setError(result.error || 'Unable to verify payment status.');
         return;
       }
+
+      const data = result.data;
       if (data.status === 'SUCCESS' && data.paymentReceipt && data.paymentReceipt.sig) {
         setConfirmedUtr(data.utrNumber ?? order.orderId);
         await onPaymentConfirmed({
@@ -145,8 +142,6 @@ export const FamGatewayCheckoutModal: React.FC<FamGatewayCheckoutModalProps> = (
       } else {
         setError('Payment is still pending. Scan QR or pay via UPI app first, then verify again.');
       }
-    } catch {
-      setError('Unable to check payment verification right now.');
     } finally {
       setVerifying(false);
     }
@@ -277,9 +272,24 @@ export const FamGatewayCheckoutModal: React.FC<FamGatewayCheckoutModalProps> = (
           )}
 
           {error && (
-            <p role="alert" className="rounded-lg bg-rose-500/10 border border-rose-500/35 px-3 py-2 text-xs text-rose-300">
-              {error}
-            </p>
+            <div className="space-y-2.5">
+              <p
+                role="alert"
+                className="rounded-lg bg-rose-500/10 border border-rose-500/35 px-3 py-2 text-xs text-rose-300"
+              >
+                {error}
+              </p>
+              {!order && !loadingOrder && (
+                <button
+                  type="button"
+                  onClick={() => setRetryToken((prev) => prev + 1)}
+                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E5B84B] text-[#0B0E14] font-bold text-xs inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Retry UPI Checkout</span>
+                </button>
+              )}
+            </div>
           )}
 
           <div className="pt-2 border-t border-white/10 flex items-center justify-center gap-2 text-[11px] text-slate-400">

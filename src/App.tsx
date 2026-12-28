@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { AuthPage, type PendingGoogleUser } from './components/AuthPage';
 import { CertificateVerifyPage } from './components/CertificateVerifyPage';
-import { CinematicCourseShowcase } from './components/CinematicCourseShowcase';
 import { FeaturedCoursesSection } from './components/FeaturedCoursesSection';
 import { Footer } from './components/Footer';
 import { HeroSection } from './components/HeroSection';
+import { PricingTiersSection } from './components/PricingTiersSection';
 import { LegalTermsModal } from './components/LegalTermsModal';
 import { Navbar } from './components/Navbar';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -46,6 +46,7 @@ import {
   subscribeToUserOrders,
   subscribeToUserReferrals,
   subscribeToUserWithdrawals,
+  syncPartnerProgressionAndCode,
   updateOwnPhoneOrName,
   updateSupportTicketStatus,
   updateWithdrawalStatus,
@@ -331,7 +332,7 @@ export default function App() {
   const [adminSettings, setAdminSettings] = useState<AdminGlobalSettings>(DEFAULT_ADMIN_SETTINGS);
 
   const [courses, setCourses] = useState<DashboardCourse[]>(DASHBOARD_COURSES);
-  const [activeSlide, setActiveSlide] = useState(0);
+  const [highlightedPackId, setHighlightedPackId] = useState<string | null>(null);
   const [selectedPackId, setSelectedPackId] = useState<string>('digital-marketing');
   const [legalTopic, setLegalTopic] = useState<string | null>(null);
 
@@ -486,6 +487,35 @@ export default function App() {
       setTicketMessagesById((prev) => ({ ...prev, [selectedTicketId]: msgs }));
     });
   }, [isSandboxMode, currentUser?.userId, selectedTicketId]);
+
+  // Keep Firestore /users/{uid} progression & /referralCodes/{code}.activeTierId synced with live direct referrals
+  useEffect(() => {
+    if (isSandboxMode || !currentUser || !auth.currentUser || auth.currentUser.uid !== currentUser.userId) return;
+    if (referrals.length === 0) return;
+
+    let cancelled = false;
+    void syncPartnerProgressionAndCode({ user: currentUser, referrals }).then((res) => {
+      if (cancelled || !res) return;
+      if (
+        res.totalReferrals > currentUser.totalReferrals ||
+        (res.withdrawalUnlocked && !currentUser.withdrawalUnlocked)
+      ) {
+        setCurrentUser((prev) =>
+          prev && prev.userId === currentUser.userId
+            ? {
+                ...prev,
+                totalReferrals: Math.max(prev.totalReferrals, res.totalReferrals),
+                withdrawalUnlocked: prev.withdrawalUnlocked || res.withdrawalUnlocked,
+              }
+            : prev,
+        );
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isSandboxMode, currentUser, referrals]);
 
   const navigateToPath = (nextPath: string, replace = false) => {
     if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
@@ -679,11 +709,17 @@ export default function App() {
       throw new Error('No active partner session.');
     }
     if (!isSandboxMode && auth.currentUser) {
-      return createWithdrawalRequest({
+      const created = await createWithdrawalRequest({
         userId: currentUser.userId,
         userName: currentUser.fullName,
         ...wParams,
+        currentUser,
+        referrals,
       });
+      if (!currentUser.withdrawalUnlocked) {
+        setCurrentUser((prev) => (prev ? { ...prev, withdrawalUnlocked: true } : prev));
+      }
+      return created;
     }
     const id = sanitizeFirestoreId('wd');
     const txId = `EC${Date.now().toString().slice(-6)}${Math.random()
@@ -1372,13 +1408,12 @@ export default function App() {
       <main className="flex-1">
         <HeroSection onNavigateAuth={(mode) => handleNavigateAuth(mode)} />
 
-        <CinematicCourseShowcase
-          activeSlide={activeSlide}
-          onChangeSlide={setActiveSlide}
+        <PricingTiersSection
+          highlightedPackId={highlightedPackId}
           onSignUpWithPack={(packId) => handleNavigateAuth('signup', packId)}
         />
 
-        <FeaturedCoursesSection onSelectCourseSlide={setActiveSlide} />
+        <FeaturedCoursesSection onSelectCoursePack={setHighlightedPackId} />
       </main>
 
       <Footer onOpenLegalNotice={setLegalTopic} />

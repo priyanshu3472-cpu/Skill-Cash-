@@ -157,3 +157,52 @@ test('Public certificate registry permits single-ID verification while preventin
     /match\s*\/certificates\/\{credentialId\}[\s\S]*incoming\(\)\.userId == request\.auth\.uid[\s\S]*allow update:\s*if false;/,
   );
 });
+
+test('FamGateway container Secrets take precedence over .env while preserving missing-key fallback', () => {
+  assert.equal(/dotenv\.config\(\{\s*override:\s*true\s*\}\)/.test(serverContent), false);
+  assert.match(serverContent, /dotenv\.config\(\)/);
+  assert.match(serverContent, /FAMGATEWAY_SECRET_KEY/);
+  assert.match(serverContent, /if\s*\(\s*!existingVal\s*&&\s*fileVal\s*\)/);
+});
+
+test('Partner progression unlock & referralCodes activeTierId sync are enforced without trusting client counts blindly', () => {
+  const serviceContent = fs.readFileSync(
+    new URL('./src/services/educashRealtime.ts', import.meta.url).pathname,
+    'utf8',
+  );
+  assert.match(rulesContent, /function expectedTierForUser\(/);
+  assert.match(rulesContent, /function hasValidDirectReferralProofs\(/);
+  assert.match(rulesContent, /'unlockProofRefIds'/);
+  assert.match(rulesContent, /match\s*\/referralCodes\/\{code\}[\s\S]*incoming\(\)\.activeTierId\s*==\s*expectedTierForUser\(/);
+  assert.match(serviceContent, /export async function syncPartnerProgressionAndCode/);
+});
+
+test('Tier-1 passive_t1 overrides are never counted toward direct referral unlock or level-up progression', () => {
+  const shellContent = fs.readFileSync(
+    new URL('./src/components/dashboard/DashboardShell.tsx', import.meta.url).pathname,
+    'utf8',
+  );
+  const subviewsContent = fs.readFileSync(
+    new URL('./src/components/dashboard/DashboardSubviews.tsx', import.meta.url).pathname,
+    'utf8',
+  );
+  const adminAffiliatesContent = fs.readFileSync(
+    new URL('./src/components/admin/AdminAffiliatesPayoutsViews.tsx', import.meta.url).pathname,
+    'utf8',
+  );
+  const serviceContent = fs.readFileSync(
+    new URL('./src/services/educashRealtime.ts', import.meta.url).pathname,
+    'utf8',
+  );
+  const learningContent = fs.readFileSync(
+    new URL('./src/utils/learningWorkspace.ts', import.meta.url).pathname,
+    'utf8',
+  );
+
+  assert.match(shellContent, /r\.overrideType\s*!==\s*'passive_t1'/);
+  assert.match(subviewsContent, /r\.overrideType\s*!==\s*'passive_t1'/);
+  assert.match(adminAffiliatesContent, /r\.overrideType\s*!==\s*'passive_t1'/);
+  assert.match(serviceContent, /computeProgressionFromReferrals[\s\S]*r\.overrideType\s*!==\s*'passive_t1'/);
+  assert.equal(/youtubeUrl:\s*'[^']*playlist\?list=/.test(learningContent), false);
+});
+

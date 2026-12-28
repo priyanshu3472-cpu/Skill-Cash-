@@ -289,7 +289,9 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
 
   const effectiveReferralCount = Math.max(
     user.totalReferrals,
-    referrals.filter((r) => r.referrerUid === user.userId).length,
+    referrals.filter(
+      (r) => r.referrerUid === user.userId && r.status === 'Counted' && r.overrideType !== 'passive_t1',
+    ).length,
     orders.filter((o) => !o.isDirectFounderSale && o.referredBy === user.userId).length,
   );
 

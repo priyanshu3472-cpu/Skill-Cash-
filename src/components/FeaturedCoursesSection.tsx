@@ -14,8 +14,16 @@ import {
 } from 'lucide-react';
 import { FEATURED_COURSES, type FeaturedCourseItem } from '../data/courses';
 
+const COURSE_TO_AUTH_PACK_ID: Record<string, string> = {
+  'fc-digital': 'digital-marketing',
+  'fc-ai': 'ai-content-creation',
+  'fc-figma': 'ui-ux-figma',
+  'fc-web': 'sales-business',
+  'fc-sales': 'full-stack-web',
+};
+
 interface FeaturedCoursesSectionProps {
-  onSelectCourseSlide: (slideIndex: number) => void;
+  onSelectCoursePack: (authPackId: string) => void;
 }
 
 const renderCourseIcon = (type: FeaturedCourseItem['iconType']) => {
@@ -35,16 +43,17 @@ const renderCourseIcon = (type: FeaturedCourseItem['iconType']) => {
 };
 
 export const FeaturedCoursesSection: React.FC<FeaturedCoursesSectionProps> = ({
-  onSelectCourseSlide,
+  onSelectCoursePack,
 }) => {
   const [highlightedIdx, setHighlightedIdx] = useState(0);
 
   const handleCardSelect = (course: FeaturedCourseItem, idx: number) => {
     setHighlightedIdx(idx);
-    onSelectCourseSlide(course.cinematicSlideIndex);
-    const showcase = document.getElementById('cinematic-showcase');
-    if (showcase) {
-      showcase.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const packId = COURSE_TO_AUTH_PACK_ID[course.id] ?? 'digital-marketing';
+    onSelectCoursePack(packId);
+    const pricing = document.getElementById('pricing');
+    if (pricing) {
+      pricing.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
   };
 
@@ -152,33 +161,49 @@ export const FeaturedCoursesSection: React.FC<FeaturedCoursesSectionProps> = ({
           </div>
         </div>
 
-        {/* Mobile Stacked Horizontal Row Cards (matching phone screenshot) */}
-        <div className="md:hidden mt-7 space-y-2.5">
-          {FEATURED_COURSES.map((course, idx) => (
-            <button
-              key={course.id}
-              type="button"
-              onClick={() => handleCardSelect(course, idx)}
-              className="w-full text-left rounded-xl px-3 py-3 bg-[#101612] border border-white/[0.08] hover:border-emerald-500/35 flex items-center justify-between gap-2.5 transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center shrink-0">
-                  {renderCourseIcon(course.iconType)}
-                </span>
-                <div className="min-w-0">
-                  <h3 className="text-[13px] font-bold text-white leading-tight truncate">
-                    {course.title}
-                  </h3>
-                  <p className="text-[11px] text-slate-400 truncate mt-0.5">{course.mobileDesc}</p>
-                </div>
-              </div>
+        {/* Mobile Horizontal Side-Scrollable Course Cards */}
+        <div className="md:hidden mt-6">
+          <div className="flex items-center justify-end gap-0.5 text-[11px] text-slate-400 mb-2">
+            <span>Swipe courses</span>
+            <ChevronRight className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+          </div>
+          <div className="flex flex-nowrap overflow-x-auto snap-x snap-mandatory gap-3 pb-2 -mx-4 px-4 no-scrollbar">
+            {FEATURED_COURSES.map((course, idx) => {
+              const isSelected = idx === highlightedIdx;
+              return (
+                <button
+                  key={course.id}
+                  type="button"
+                  onClick={() => handleCardSelect(course, idx)}
+                  className={`w-[236px] shrink-0 snap-start text-left rounded-2xl p-4 bg-[#101612] border flex flex-col justify-between min-h-[154px] transition-colors cursor-pointer ${
+                    isSelected
+                      ? 'border-emerald-500/45 shadow-[0_0_20px_rgba(34,197,94,0.12)]'
+                      : 'border-white/[0.08] hover:border-emerald-500/35'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2 mb-3">
+                      <span className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center shrink-0">
+                        {renderCourseIcon(course.iconType)}
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-[9.5px] font-semibold text-emerald-400 whitespace-nowrap shrink-0">
+                        <CheckCircle2 className="w-2.5 h-2.5" />
+                        <span>Verified Course</span>
+                      </span>
+                    </div>
 
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-[9.5px] font-semibold text-emerald-400 whitespace-nowrap shrink-0">
-                <CheckCircle2 className="w-2.5 h-2.5" />
-                <span>Verified Course</span>
-              </span>
-            </button>
-          ))}
+                    <h3 className="text-sm font-bold text-white leading-snug">
+                      {course.title}
+                    </h3>
+                  </div>
+
+                  <p className="mt-2 text-xs text-slate-400 leading-relaxed">
+                    {course.mobileDesc}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Bottom 2 Feature Highlight Cards */}

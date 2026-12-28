@@ -57,7 +57,7 @@ test('maps all 5 courses with exact instructors, Drive labels, playlists, youtub
   );
   assert.equal(
     COURSE_WORKSPACES['full-stack-web'].youtubeUrl,
-    'https://www.youtube.com/playlist?list=PLu0W_9lII9agq5TrH9XLIKQvv0iaF2X3w',
+    'https://www.youtube.com/watch?v=tVzUXW6siu0',
   );
 
   // Verify CodeHelp by Babbar Module 2 & Coder Army Module 3 instructors & youtubeIds match accurately

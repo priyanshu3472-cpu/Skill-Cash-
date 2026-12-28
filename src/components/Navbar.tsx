@@ -68,10 +68,10 @@ export const Navbar: React.FC<NavbarProps> = ({ onNavigateAuth, onScrollToSectio
               Courses
             </a>
             <a
-              href="#cinematic-showcase"
+              href="#pricing"
               onClick={(e) => {
                 e.preventDefault();
-                onScrollToSection('cinematic-showcase');
+                onScrollToSection('pricing');
               }}
               className="hover:text-white transition-colors whitespace-nowrap shrink-0"
             >
@@ -115,14 +115,14 @@ export const Navbar: React.FC<NavbarProps> = ({ onNavigateAuth, onScrollToSectio
             Home
           </a>
           <a
-            href="#cinematic-showcase"
+            href="#pricing"
             onClick={(e) => {
               e.preventDefault();
-              handleMobileNav('cinematic-showcase');
+              handleMobileNav('pricing');
             }}
             className="block px-3 py-2.5 rounded-lg text-sm font-medium text-slate-200 hover:bg-white/[0.06] hover:text-white"
           >
-            Skill Packs & Pricing
+            Skill Packs &amp; Pricing
           </a>
           <a
             href="#courses"

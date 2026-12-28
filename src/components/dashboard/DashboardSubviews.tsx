@@ -487,7 +487,9 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
   const userEarned = Math.max(userEarnedFromRefs, userEarnedFromOrders);
   const userRefs = Math.max(
     user.totalReferrals,
-    referrals.filter((r) => r.referrerUid === user.userId).length,
+    referrals.filter(
+      (r) => r.referrerUid === user.userId && r.status === 'Counted' && r.overrideType !== 'passive_t1',
+    ).length,
     orders.filter((o) => !o.isDirectFounderSale && o.referredBy === user.userId).length,
   );
 

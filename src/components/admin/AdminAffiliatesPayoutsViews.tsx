@@ -80,7 +80,9 @@ export const AdminAffiliatesView: React.FC<AdminAffiliatesViewProps> = ({
         const passiveEarnings = orders
           .filter((o) => o.passiveReferrerUid === u.userId)
           .reduce((s, o) => s + o.passiveOverrideCommission, 0);
-        const downlineCount = referrals.filter((r) => r.referrerUid === u.userId).length;
+        const downlineCount = referrals.filter(
+          (r) => r.referrerUid === u.userId && r.status === 'Counted' && r.overrideType !== 'passive_t1',
+        ).length;
         const ov = overrides[u.userId];
         return {
           user: u,

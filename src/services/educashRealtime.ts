@@ -17,6 +17,7 @@ import {
 } from 'firebase/firestore';
 import { OperationType, auth, db, handleFirestoreError } from '../lib/firebase';
 import type { IssuedCertificateRecord } from '../utils/learningWorkspace';
+import { fetchPaymentJson } from '../utils/paymentClient';
 import {
   evaluateUserProgression,
   routePurchaseFunds,
@@ -263,7 +264,12 @@ export async function completeUserOnboarding(params: {
     throw new Error('Verified FamGateway payment is required before creating an account.');
   }
 
-  const verifyRes = await fetch('/api/payments/validate-receipt', {
+  const verifyResult = await fetchPaymentJson<{
+    ok?: boolean;
+    verified?: boolean;
+    utrNumber?: string;
+    error?: string;
+  }>('/api/payments/validate-receipt', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -274,14 +280,12 @@ export async function completeUserOnboarding(params: {
       uid: params.uid,
     }),
   });
-  const verifyJson = (await verifyRes.json().catch(() => ({}))) as {
-    verified?: boolean;
-    utrNumber?: string;
-    error?: string;
-  };
-  if (!verifyRes.ok || !verifyJson.verified) {
+  const verifyJson = verifyResult.data ?? {};
+  if (!verifyResult.ok || !verifyJson.verified) {
     throw new Error(
-      verifyJson.error || 'Payment verification failed. Complete UPI payment before activating your account.',
+      verifyResult.error ||
+        verifyJson.error ||
+        'Payment verification failed. Complete UPI payment before activating your account.',
     );
   }
 
@@ -1127,7 +1131,16 @@ export async function createWithdrawalRequest(params: {
   bankIfsc?: string;
   bankHolderName?: string;
   destinationLabel: string;
+  currentUser?: UserAccount;
+  referrals?: ReferralEventRecord[];
 }): Promise<WithdrawalRecord> {
+  if (params.currentUser && params.referrals) {
+    await syncPartnerProgressionAndCode({
+      user: params.currentUser,
+      referrals: params.referrals,
+    });
+  }
+
   const id = sanitizeFirestoreId('wd');
   const transactionId = `EC${Date.now().toString().slice(-6)}${Math.random()
     .toString(36)
@@ -1242,11 +1255,94 @@ export async function markNotificationRead(notificationId: string): Promise<void
   }
 }
 
+const syncedCodeTierCache = new Map<string, TierId>();
+
+export async function syncPartnerProgressionAndCode(params: {
+  user: UserAccount;
+  referrals: ReferralEventRecord[];
+}): Promise<{ totalReferrals: number; withdrawalUnlocked: boolean; activeTierId: TierId } | null> {
+  if (!auth.currentUser || auth.currentUser.uid !== params.user.userId) {
+    return null;
+  }
+
+  const directRefIds = Array.from(
+    new Set(
+      params.referrals
+        .filter(
+          (r) =>
+            r.referrerUid === params.user.userId &&
+            r.status === 'Counted' &&
+            r.overrideType !== 'passive_t1' &&
+            /^[a-zA-Z0-9_\-]{3,128}$/.test(r.id),
+        )
+        .map((r) => r.id),
+    ),
+  );
+
+  const effectiveTotal = Math.max(params.user.totalReferrals, directRefIds.length);
+  const nextProgression = evaluateUserProgression({
+    startingTierId: params.user.tierId,
+    totalReferrals: effectiveTotal,
+    previouslyUnlocked: params.user.withdrawalUnlocked,
+  });
+
+  let syncedUserDoc = false;
+  const needsUserSync =
+    directRefIds.length > 0 &&
+    (effectiveTotal > params.user.totalReferrals ||
+      (nextProgression.withdrawalUnlocked && !params.user.withdrawalUnlocked));
+
+  if (needsUserSync) {
+    try {
+      await updateDoc(doc(db, 'users', params.user.userId), {
+        totalReferrals: effectiveTotal,
+        withdrawalUnlocked: nextProgression.withdrawalUnlocked,
+        unlockProofRefIds: directRefIds.slice(0, 10),
+        updatedAt: serverTimestamp(),
+      });
+      syncedUserDoc = true;
+    } catch {
+      // Non-fatal if user doc was not yet created (e.g. admin-only session without user profile)
+    }
+  }
+
+  const cleanCode = normalizeReferralCode(params.user.referralCode || '');
+  if (cleanCode && isValidReferralCodeFormat(cleanCode)) {
+    const cached = syncedCodeTierCache.get(cleanCode);
+    if (cached !== nextProgression.activeTier.id || syncedUserDoc) {
+      try {
+        const codeRef = doc(db, 'referralCodes', cleanCode);
+        const codeSnap = await getDoc(codeRef);
+        if (codeSnap.exists()) {
+          const data = codeSnap.data();
+          const currentActiveTier = data.activeTierId as TierId;
+          if (currentActiveTier !== nextProgression.activeTier.id) {
+            await updateDoc(codeRef, {
+              activeTierId: nextProgression.activeTier.id,
+            });
+          }
+          syncedCodeTierCache.set(cleanCode, nextProgression.activeTier.id);
+        }
+      } catch {
+        // Ignore transient permission or missing doc for sandbox/admin accounts
+      }
+    }
+  }
+
+  return {
+    totalReferrals: effectiveTotal,
+    withdrawalUnlocked: nextProgression.withdrawalUnlocked,
+    activeTierId: nextProgression.activeTier.id,
+  };
+}
+
 export function computeProgressionFromReferrals(
   user: UserAccount,
   referrals: ReferralEventRecord[],
 ) {
-  const counted = referrals.filter((r) => r.referrerUid === user.userId && r.status === 'Counted').length;
+  const counted = referrals.filter(
+    (r) => r.referrerUid === user.userId && r.status === 'Counted' && r.overrideType !== 'passive_t1',
+  ).length;
   const effectiveTotal = Math.max(user.totalReferrals, counted);
   return {
     effectiveTotalReferrals: effectiveTotal,

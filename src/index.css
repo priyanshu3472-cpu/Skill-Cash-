@@ -108,3 +108,12 @@
   background-size: 44px 44px;
   mask-image: radial-gradient(ellipse 68% 70% at 74% 38%, #000 10%, transparent 80%);
 }
+
+/* Hide scrollbars cleanly on horizontal mobile card rows */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

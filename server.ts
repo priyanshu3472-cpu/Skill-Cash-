@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import express, { type Request, type Response } from 'express';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -24,6 +24,24 @@ import {
   verifyFamGatewaySignature,
   verifyPaymentReceipt,
 } from './src/utils/famGateway';
+import { isAllowedPaymentCorsOrigin } from './src/utils/paymentClient';
+
+dotenv.config();
+try {
+  const envPath = path.resolve(process.cwd(), '.env');
+  if (fs.existsSync(envPath)) {
+    const parsed = dotenv.parse(fs.readFileSync(envPath, 'utf8'));
+    for (const key of ['FAMGATEWAY_SECRET_KEY', 'GEMINI_API_KEY', 'APP_URL'] as const) {
+      const existingVal = (process.env[key] ?? '').trim();
+      const fileVal = (parsed[key] ?? '').trim();
+      if (!existingVal && fileVal) {
+        process.env[key] = fileVal;
+      }
+    }
+  }
+} catch {
+  // Ignore local .env read fallback issues when running purely from host Secrets
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -34,6 +52,7 @@ const RATE_WINDOW_MS = 10 * 60 * 1000;
 
 interface GatewayOrderSession {
   orderId: string;
+  gatewayOrderId: string;
   packId: TierId;
   packName: string;
   amount: number;
@@ -64,7 +83,10 @@ function getFamGatewaySecret(): string {
 function getAppBaseUrl(req: Request): string {
   const configured = (process.env.APP_URL ?? '').trim().replace(/\/+$/, '');
   if (configured) return configured;
-  const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+  const rawProto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+  const proto = String(Array.isArray(rawProto) ? rawProto[0] : rawProto)
+    .split(',')[0]
+    .trim() || 'https';
   const host = req.get('host') || 'localhost:3000';
   return `${proto}://${host}`;
 }
@@ -130,7 +152,9 @@ async function createApp() {
           return res.status(400).json({ ok: false, error: 'Invalid order_id in webhook.' });
         }
 
-        const existing = gatewayOrders.get(orderId);
+        const existing =
+          gatewayOrders.get(orderId) ??
+          Array.from(gatewayOrders.values()).find((s) => s.gatewayOrderId === orderId);
         if (existing) {
           const normalizedStatus = String(event.status ?? '').toUpperCase();
           const eventAmount = event.amount !== undefined ? Number(event.amount) : existing.amount;
@@ -144,7 +168,7 @@ async function createApp() {
           } else if (normalizedStatus === 'FAILED' || normalizedStatus === 'EXPIRED') {
             existing.status = 'FAILED';
           }
-          gatewayOrders.set(orderId, existing);
+          gatewayOrders.set(existing.orderId, existing);
         }
 
         return res.json({ ok: true });
@@ -153,6 +177,21 @@ async function createApp() {
       }
     },
   );
+
+  // Allow cross-origin payment checkout requests from verified static deployments (workers.dev / pages.dev / Cloud Run)
+  app.use(['/api/payments', '/api/health'], (req: Request, res: Response, next) => {
+    const origin = req.header('origin');
+    if (isAllowedPaymentCorsOrigin(origin, process.env.APP_URL)) {
+      res.setHeader('Access-Control-Allow-Origin', origin!);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    }
+    if (req.method === 'OPTIONS') {
+      return res.status(204).end();
+    }
+    return next();
+  });
 
   app.use(express.json({ limit: '512kb' }));
 
@@ -290,6 +329,10 @@ async function createApp() {
       }
 
       const resultObj = (upstreamJson.result ?? upstreamJson.data ?? upstreamJson) as Record<string, unknown>;
+      const gatewayOrderId =
+        typeof resultObj.order_id === 'string' && resultObj.order_id.trim()
+          ? resultObj.order_id.trim()
+          : orderId;
       if (typeof resultObj.upi_intent === 'string' && resultObj.upi_intent.startsWith('upi://')) {
         upiIntent = resultObj.upi_intent;
       }
@@ -307,6 +350,7 @@ async function createApp() {
 
       const session: GatewayOrderSession = {
         orderId,
+        gatewayOrderId,
         packId,
         packName,
         amount: payableAmount,
@@ -330,6 +374,7 @@ async function createApp() {
       return res.json({
         ok: true,
         orderId,
+        gatewayOrderId,
         packId,
         packName,
         amount: payableAmount,
@@ -371,8 +416,9 @@ async function createApp() {
 
     if (session.status !== 'SUCCESS') {
       try {
+        const remoteOrderId = session.gatewayOrderId || session.orderId;
         const verifyRes = await fetch(
-          `${FAMGATEWAY_BASE_URL}/api/verify-order.php?order_id=${encodeURIComponent(orderId)}`,
+          `${FAMGATEWAY_BASE_URL}/api/verify-order.php?order_id=${encodeURIComponent(remoteOrderId)}`,
           {
             method: 'GET',
             headers: {

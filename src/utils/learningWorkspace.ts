@@ -2390,7 +2390,7 @@ export const COURSE_WORKSPACES: Record<string, CourseWorkspaceSpec> = {
     shortTitle: 'Full Stack Web Development',
     headerTitle: 'Full Stack Web Development (Chai aur Code / Apna College)',
     youtubeVideoId: 'tVzUXW6siu0',
-    youtubeUrl: 'https://www.youtube.com/playlist?list=PLu0W_9lII9agq5TrH9XLIKQvv0iaF2X3w',
+    youtubeUrl: 'https://www.youtube.com/watch?v=tVzUXW6siu0',
     playlistLabel: 'Full Stack Web Development',
     driveFolderLabel: 'Full Stack Web Development',
     instructorName: 'Chai aur Code (Hitesh Choudhary) / Apna College',
