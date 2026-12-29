@@ -1297,7 +1297,7 @@ export async function syncPartnerProgressionAndCode(params: {
       await updateDoc(doc(db, 'users', params.user.userId), {
         totalReferrals: effectiveTotal,
         withdrawalUnlocked: nextProgression.withdrawalUnlocked,
-        unlockProofRefIds: directRefIds.slice(0, 10),
+        unlockProofRefIds: directRefIds.slice(0, 12),
         updatedAt: serverTimestamp(),
       });
       syncedUserDoc = true;

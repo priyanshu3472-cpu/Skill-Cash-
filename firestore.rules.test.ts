@@ -171,8 +171,13 @@ test('Partner progression unlock & referralCodes activeTierId sync are enforced 
     'utf8',
   );
   assert.match(rulesContent, /function expectedTierForUser\(/);
+  assert.match(rulesContent, /totalRefs >= 12 \? 'premium'/);
+  assert.match(rulesContent, /totalRefs >= 10 \? 'premium'/);
+  assert.match(rulesContent, /totalRefs >= 8 \? 'premium'/);
+  assert.match(rulesContent, /totalRefs >= 5 \? 'premium'/);
   assert.match(rulesContent, /function hasValidDirectReferralProofs\(/);
   assert.match(rulesContent, /'unlockProofRefIds'/);
+  assert.match(rulesContent, /unlockProofRefIds\.size\(\)\s*<=\s*12/);
   assert.match(rulesContent, /match\s*\/referralCodes\/\{code\}[\s\S]*incoming\(\)\.activeTierId\s*==\s*expectedTierForUser\(/);
   assert.match(serviceContent, /export async function syncPartnerProgressionAndCode/);
 });

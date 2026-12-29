@@ -84,24 +84,61 @@ test('level-up cadence and strict 2-referral withdrawal unlock gate across all t
   assert.equal(s4.stepRequirement, 3);
   assert.equal(s4.referralsNeededForNextTier, 3);
 
-  // 7 referrals -> Pro (67%), needs 3 more for Premium
+  // 7 referrals -> Pro (67%), needs 5 more for Premium
   const s7 = evaluateUserProgression({
     startingTierId: 'startup',
     totalReferrals: 7,
     previouslyUnlocked: true,
   });
   assert.equal(s7.activeTier.id, 'pro');
-  assert.equal(s7.stepRequirement, 3);
-  assert.equal(s7.referralsNeededForNextTier, 3);
+  assert.equal(s7.stepRequirement, 5);
+  assert.equal(s7.referralsInCurrentStep, 0);
+  assert.equal(s7.referralsNeededForNextTier, 5);
 
-  // 10 referrals -> Premium (71%)
+  // 10..11 referrals -> still Pro (67%), needs 1 more at 11
   const s10 = evaluateUserProgression({
     startingTierId: 'startup',
     totalReferrals: 10,
     previouslyUnlocked: true,
   });
-  assert.equal(s10.activeTier.id, 'premium');
-  assert.equal(s10.referralsNeededForNextTier, 0);
+  assert.equal(s10.activeTier.id, 'pro');
+  assert.equal(s10.referralsInCurrentStep, 3);
+  assert.equal(s10.referralsNeededForNextTier, 2);
+
+  const s11 = evaluateUserProgression({
+    startingTierId: 'startup',
+    totalReferrals: 11,
+    previouslyUnlocked: true,
+  });
+  assert.equal(s11.activeTier.id, 'pro');
+  assert.equal(s11.referralsNeededForNextTier, 1);
+
+  // 12 referrals -> Premium (71%)
+  const s12 = evaluateUserProgression({
+    startingTierId: 'startup',
+    totalReferrals: 12,
+    previouslyUnlocked: true,
+  });
+  assert.equal(s12.activeTier.id, 'premium');
+  assert.equal(s12.referralsNeededForNextTier, 0);
+
+  // Starting directly from Pro requires strictly 5 direct referrals for Premium
+  const pro4 = evaluateUserProgression({
+    startingTierId: 'pro',
+    totalReferrals: 4,
+    previouslyUnlocked: true,
+  });
+  assert.equal(pro4.activeTier.id, 'pro');
+  assert.equal(pro4.stepRequirement, 5);
+  assert.equal(pro4.referralsNeededForNextTier, 1);
+
+  const pro5 = evaluateUserProgression({
+    startingTierId: 'pro',
+    totalReferrals: 5,
+    previouslyUnlocked: true,
+  });
+  assert.equal(pro5.activeTier.id, 'premium');
+  assert.equal(pro5.referralsNeededForNextTier, 0);
 
   // Even Premium pack starts locked at 0/2 referrals until 2 direct referrals are completed
   const p0 = evaluateUserProgression({

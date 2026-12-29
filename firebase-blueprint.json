@@ -17,7 +17,7 @@
         "tierId": { "type": "string", "enum": ["startup", "standard", "creator", "pro", "premium"] },
         "totalReferrals": { "type": "integer", "minimum": 0, "maximum": 100000 },
         "withdrawalUnlocked": { "type": "boolean" },
-        "unlockProofRefIds": { "type": "array", "maxItems": 10, "items": { "type": "string" } },
+        "unlockProofRefIds": { "type": "array", "maxItems": 12, "items": { "type": "string" } },
         "hasCompletedPurchase": { "type": "boolean" },
         "paidOrderId": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^FAM-[A-Za-z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },

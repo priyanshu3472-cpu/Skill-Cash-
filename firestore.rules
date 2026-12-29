@@ -46,19 +46,19 @@ service cloud.firestore {
 
     function expectedTierForUser(startTier, totalRefs) {
       return startTier == 'startup' ? (
-        totalRefs >= 10 ? 'premium' :
+        totalRefs >= 12 ? 'premium' :
         totalRefs >= 7 ? 'pro' :
         totalRefs >= 4 ? 'creator' :
         totalRefs >= 2 ? 'standard' : 'startup'
       ) : startTier == 'standard' ? (
-        totalRefs >= 8 ? 'premium' :
+        totalRefs >= 10 ? 'premium' :
         totalRefs >= 5 ? 'pro' :
         totalRefs >= 2 ? 'creator' : 'standard'
       ) : startTier == 'creator' ? (
-        totalRefs >= 6 ? 'premium' :
+        totalRefs >= 8 ? 'premium' :
         totalRefs >= 3 ? 'pro' : 'creator'
       ) : startTier == 'pro' ? (
-        totalRefs >= 3 ? 'premium' : 'pro'
+        totalRefs >= 5 ? 'premium' : 'pro'
       ) : 'premium';
     }
 
@@ -83,7 +83,9 @@ service cloud.firestore {
         && (proof.size() < 7 || isDirectReferralOwnedBy(proof[6], userId))
         && (proof.size() < 8 || isDirectReferralOwnedBy(proof[7], userId))
         && (proof.size() < 9 || isDirectReferralOwnedBy(proof[8], userId))
-        && (proof.size() < 10 || isDirectReferralOwnedBy(proof[9], userId));
+        && (proof.size() < 10 || isDirectReferralOwnedBy(proof[9], userId))
+        && (proof.size() < 11 || isDirectReferralOwnedBy(proof[10], userId))
+        && (proof.size() < 12 || isDirectReferralOwnedBy(proof[11], userId));
     }
 
     // =========================================================================
@@ -116,7 +118,7 @@ service cloud.firestore {
       && data.withdrawalUnlocked is bool
       && (!('unlockProofRefIds' in data) || (
         data.unlockProofRefIds is list &&
-        data.unlockProofRefIds.size() <= 10 &&
+        data.unlockProofRefIds.size() <= 12 &&
         (data.unlockProofRefIds.size() == 0 || isValidId(data.unlockProofRefIds[0]))
       ))
       && data.hasCompletedPurchase is bool
@@ -471,12 +473,12 @@ service cloud.firestore {
             && incoming().totalReferrals >= existing().totalReferrals
             && incoming().unlockProofRefIds is list
             && incoming().unlockProofRefIds.size() >= 1
-            && incoming().unlockProofRefIds.size() <= 10
+            && incoming().unlockProofRefIds.size() <= 12
             && incoming().unlockProofRefIds.toSet().size() == incoming().unlockProofRefIds.size()
             && hasValidDirectReferralProofs(incoming().unlockProofRefIds, userId)
             && (
-              (incoming().totalReferrals <= 10 && incoming().unlockProofRefIds.size() == incoming().totalReferrals) ||
-              (incoming().totalReferrals > 10 && incoming().unlockProofRefIds.size() == 10)
+              (incoming().totalReferrals <= 12 && incoming().unlockProofRefIds.size() == incoming().totalReferrals) ||
+              (incoming().totalReferrals > 12 && incoming().unlockProofRefIds.size() == 12)
             )
             && (
               incoming().withdrawalUnlocked == false ||

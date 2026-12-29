@@ -321,10 +321,17 @@ export function calculateEstimatedEarnings(params: {
   };
 }
 
+function getLevelUpStepCost(tierIndex: number): number {
+  if (tierIndex < 2) return 2;
+  if (tierIndex === 2) return 3;
+  return 5;
+}
+
 /**
  * Applies EduCash level-up and strict 2-referral withdrawal unlock rules:
  * - Level 1 -> 2 (Startup -> Standard) and Level 2 -> 3 (Standard -> Creator Wave): 2 referrals per level-up.
- * - Level 3 -> 4 (Creator Wave -> Pro) and Level 4 -> 5 (Pro -> Premium): 3 referrals per level-up.
+ * - Level 3 -> 4 (Creator Wave -> Pro): 3 referrals.
+ * - Level 4 -> 5 (Pro -> Premium): 5 referrals.
  * - Withdrawal Unlock Gate: strictly requires 2 direct referrals (`totalReferrals >= 2`) to unlock withdrawals;
  *   once unlocked, withdrawals remain permanently unlocked.
  */
@@ -346,7 +353,7 @@ export function evaluateUserProgression(params: {
   let remaining = safeTotal;
 
   while (activeIdx < COMMISSION_TIERS.length - 1) {
-    const stepCost = activeIdx < 2 ? 2 : 3;
+    const stepCost = getLevelUpStepCost(activeIdx);
     if (remaining >= stepCost) {
       remaining -= stepCost;
       activeIdx += 1;
@@ -357,7 +364,7 @@ export function evaluateUserProgression(params: {
 
   const activeTier = COMMISSION_TIERS[activeIdx];
   const nextTier = activeIdx < COMMISSION_TIERS.length - 1 ? COMMISSION_TIERS[activeIdx + 1] : null;
-  const stepRequirement = nextTier ? (activeIdx < 2 ? 2 : 3) : 0;
+  const stepRequirement = nextTier ? getLevelUpStepCost(activeIdx) : 0;
   const referralsInCurrentStep = nextTier ? remaining : 0;
   const referralsNeededForNextTier = nextTier ? Math.max(0, stepRequirement - remaining) : 0;
 
