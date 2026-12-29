@@ -155,12 +155,24 @@ export default {
     if (!url.pathname.startsWith('/api/')) {
       const assetResponse = await env.ASSETS.fetch(request);
       const contentType = assetResponse.headers.get('content-type') || '';
+      const isServiceWorkerAsset =
+        url.pathname === '/sw.js' || url.pathname === '/registerSW.js';
       if (contentType.includes('text/html') && request.method === 'GET') {
         const html = await assetResponse.text();
         const rewritten = injectOriginSeoMeta(html, url.origin);
         const headers = new Headers(assetResponse.headers);
         headers.delete('content-length');
+        headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
         return new Response(rewritten, {
+          status: assetResponse.status,
+          statusText: assetResponse.statusText,
+          headers,
+        });
+      }
+      if (isServiceWorkerAsset) {
+        const headers = new Headers(assetResponse.headers);
+        headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+        return new Response(assetResponse.body, {
           status: assetResponse.status,
           statusText: assetResponse.statusText,
           headers,

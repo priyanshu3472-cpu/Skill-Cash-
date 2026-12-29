@@ -29,12 +29,22 @@ export default defineConfig(() => {
           ...EDUCASH_PWA_MANIFEST,
         },
         workbox: {
+          skipWaiting: true,
+          clientsClaim: true,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           cleanupOutdatedCaches: true,
-          navigateFallbackDenylist: [/^\/api\//],
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          navigateFallback: null,
+          globPatterns: ['**/*.{js,css,ico,png,svg,woff,woff2}'],
           globIgnores: ['assets/aistudio/**'],
           runtimeCaching: [
+            {
+              urlPattern: ({ request }: { request: Request }) => request.mode === 'navigate',
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'educash-pages',
+                networkTimeoutSeconds: 3,
+              },
+            },
             {
               urlPattern: ({ url }: { url: URL }) => url.pathname.startsWith('/api/'),
               handler: 'NetworkOnly',

@@ -61,7 +61,21 @@ import {
   type BrandCampaignStatus,
 } from '../utils/adminWorkspace';
 
-export const FOUNDER_ADMIN_EMAIL = 'priyanshu3472@gmail.com';
+export const FOUNDER_ADMIN_EMAIL_SHA256 =
+  'a2f8255001df0d9b4f55657f2b4f9c9ddf19f3d5105f7b55d9772224f4fdec4a';
+
+export async function isFounderAdminEmail(email?: string | null): Promise<boolean> {
+  const normalized = (email || '').trim().toLowerCase();
+  if (!normalized || typeof globalThis.crypto?.subtle?.digest !== 'function') {
+    return false;
+  }
+  const bytes = new TextEncoder().encode(normalized);
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  const hex = Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  return hex === FOUNDER_ADMIN_EMAIL_SHA256;
+}
 
 export type BroadcastTag = 'ANNOUNCEMENT' | 'RESOURCE UPDATE' | 'PAYOUT NOTICE';
 export type TicketCategory =
@@ -186,7 +200,7 @@ export async function checkIsAdminUser(
   email?: string | null,
   emailVerified = false,
 ): Promise<boolean> {
-  if (emailVerified && email && email.trim().toLowerCase() === FOUNDER_ADMIN_EMAIL) {
+  if (emailVerified && (await isFounderAdminEmail(email))) {
     return true;
   }
   try {

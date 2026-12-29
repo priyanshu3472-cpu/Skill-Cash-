@@ -13,9 +13,9 @@ import { DashboardShell } from './components/dashboard/DashboardShell';
 import { AdminWorkspace } from './components/admin/AdminWorkspace';
 import { auth, testFirestoreConnection } from './lib/firebase';
 import {
-  FOUNDER_ADMIN_EMAIL,
   checkIsAdminUser,
   completeUserOnboarding,
+  isFounderAdminEmail,
   createSupportTicket,
   createWithdrawalRequest,
   deleteAdminCourse,
@@ -147,9 +147,9 @@ export default function App() {
         ? {
             ...SANDBOX_EMPTY_USER,
             userId: 'admin-founder-01',
-            fullName: 'Priyanshu Raj',
-            firstName: 'Priyanshu',
-            email: FOUNDER_ADMIN_EMAIL,
+            fullName: 'EduCash Admin',
+            firstName: 'Admin',
+            email: 'admin@educash.internal',
             tierId: 'premium',
             withdrawalUnlocked: true,
           }
@@ -395,16 +395,16 @@ export default function App() {
       setIsAdmin(adminFlag);
 
       if (adminFlag) {
-        const displayName = profile?.fullName || fbUser.displayName || 'Priyanshu Raj';
-        const firstName = (displayName.split(/\s+/)[0] || 'Priyanshu').slice(0, 40);
+        const displayName = profile?.fullName || fbUser.displayName || 'EduCash Admin';
+        const firstName = (displayName.split(/\s+/)[0] || 'Admin').slice(0, 40);
         const adminAccount: UserAccount =
           profile ?? {
             userId: fbUser.uid,
             fullName: displayName,
             firstName,
-            email: fbUser.email || FOUNDER_ADMIN_EMAIL,
+            email: fbUser.email || '',
             phone: '9999999999',
-            referralCode: 'pri-adm01',
+            referralCode: 'edu-adm01',
             referredBy: null,
             tierId: 'premium',
             totalReferrals: 0,
@@ -419,8 +419,8 @@ export default function App() {
         setActiveView('dashboard');
       } else if (
         fbUser.email &&
-        fbUser.email.trim().toLowerCase() === FOUNDER_ADMIN_EMAIL &&
-        !fbUser.emailVerified
+        !fbUser.emailVerified &&
+        (await isFounderAdminEmail(fbUser.email))
       ) {
         setCurrentUser(null);
         setPendingGoogleUser(null);
@@ -1362,15 +1362,15 @@ export default function App() {
               setIsAdmin(true);
               setForceStudentView(false);
               const profile = await fetchUserProfile(refreshed.uid);
-              const displayName = profile?.fullName || refreshed.displayName || 'Priyanshu Raj';
+              const displayName = profile?.fullName || refreshed.displayName || 'EduCash Admin';
               setCurrentUser(
                 profile ?? {
                   userId: refreshed.uid,
                   fullName: displayName,
-                  firstName: (displayName.split(/\s+/)[0] || 'Priyanshu').slice(0, 40),
-                  email: refreshed.email || FOUNDER_ADMIN_EMAIL,
+                  firstName: (displayName.split(/\s+/)[0] || 'Admin').slice(0, 40),
+                  email: refreshed.email || '',
                   phone: '9999999999',
-                  referralCode: 'pri-adm01',
+                  referralCode: 'edu-adm01',
                   referredBy: null,
                   tierId: 'premium',
                   totalReferrals: 0,

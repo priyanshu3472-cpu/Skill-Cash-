@@ -72,6 +72,10 @@ test('Payment bypass paths (confirmPreview & preview fallback) are completely re
 });
 
 test('Admin login verification removes public email/admin leaks and supports password setup', () => {
+  const appContent = fs.readFileSync(
+    new URL('./src/App.tsx', import.meta.url).pathname,
+    'utf8',
+  );
   const serviceContent = fs.readFileSync(
     new URL('./src/services/educashRealtime.ts', import.meta.url).pathname,
     'utf8',
@@ -89,8 +93,8 @@ test('Admin login verification removes public email/admin leaks and supports pas
     'utf8',
   );
 
-  assert.match(serviceContent, /FOUNDER_ADMIN_EMAIL\s*=\s*'priyanshu3472@gmail\.com'/);
-  assert.match(serviceContent, /emailVerified\s*&&\s*email[\s\S]*FOUNDER_ADMIN_EMAIL/);
+  assert.match(serviceContent, /FOUNDER_ADMIN_EMAIL_SHA256\s*=\s*'a2f8255001df0d9b4f55657f2b4f9c9ddf19f3d5105f7b55d9772224f4fdec4a'/);
+  assert.match(serviceContent, /emailVerified\s*&&\s*\(await isFounderAdminEmail\(email\)\)/);
   assert.match(serviceContent, /export async function setOrUpdateAccountPassword/);
   assert.match(serviceContent, /linkWithCredential/);
   assert.match(serviceContent, /updatePassword/);
@@ -98,9 +102,11 @@ test('Admin login verification removes public email/admin leaks and supports pas
   assert.match(authContent, /signInWithEmailAndPassword/);
   assert.match(authContent, /sendPasswordResetEmail/);
 
-  // Public Login / Sign Up pages must NEVER leak Founder email or expose Admin hints
+  // Client code (App, AuthPage, educashRealtime) must NEVER expose literal Founder email or Admin hints
+  assert.equal(/priyanshu3472/i.test(appContent), false);
+  assert.equal(/priyanshu3472/i.test(serviceContent), false);
   assert.equal(/priyanshu3472/i.test(authContent), false);
-  assert.equal(/FOUNDER_ADMIN_EMAIL/.test(authContent), false);
+  assert.equal(/FOUNDER_ADMIN_EMAIL\b/.test(authContent), false);
   assert.equal(/Admin Login/i.test(authContent), false);
   assert.equal(/Founder Admin/i.test(authContent), false);
   assert.equal(/Verify & Open Admin Panel/i.test(authContent), false);
