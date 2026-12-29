@@ -230,3 +230,26 @@ export function isSafeExternalHttpUrl(rawUrl: string): boolean {
     return false;
   }
 }
+
+export function validatePasswordUpdate(
+  newPassword: string,
+  confirmPassword: string,
+): string | null {
+  if (!newPassword) {
+    return 'Enter a new password.';
+  }
+  if (newPassword.length < 8) {
+    return 'Password must be at least 8 characters long.';
+  }
+  if (newPassword.length > 128) {
+    return 'Password cannot exceed 128 characters.';
+  }
+  if (!/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+    return 'Include at least one letter and one number for strong security.';
+  }
+  if (newPassword !== confirmPassword) {
+    return 'Passwords do not match. Re-enter both fields.';
+  }
+  return null;
+}
+

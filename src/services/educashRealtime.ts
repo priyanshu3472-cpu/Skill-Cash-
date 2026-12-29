@@ -1,4 +1,10 @@
 import {
+  EmailAuthProvider,
+  linkWithCredential,
+  reauthenticateWithPopup,
+  updatePassword,
+} from 'firebase/auth';
+import {
   Timestamp,
   collection,
   deleteDoc,
@@ -15,7 +21,13 @@ import {
   where,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { OperationType, auth, db, handleFirestoreError } from '../lib/firebase';
+import {
+  OperationType,
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+} from '../lib/firebase';
 import type { IssuedCertificateRecord } from '../utils/learningWorkspace';
 import { fetchPaymentJson } from '../utils/paymentClient';
 import {
@@ -1748,3 +1760,79 @@ export async function fetchPublicCertificateById(
     handleFirestoreError(error, OperationType.GET, path);
   }
 }
+
+export function hasEmailPasswordProvider(): boolean {
+  return Boolean(
+    auth.currentUser?.providerData.some((provider) => provider.providerId === 'password'),
+  );
+}
+
+export async function setOrUpdateAccountPassword(
+  newPassword: string,
+): Promise<{ mode: 'linked' | 'updated'; message: string }> {
+  const user = auth.currentUser;
+  if (!user || !user.email) {
+    throw new Error('Sign in with your account before setting or updating a password.');
+  }
+  if (!newPassword || newPassword.length < 8 || newPassword.length > 128) {
+    throw new Error('Password must be between 8 and 128 characters.');
+  }
+  if (!/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+    throw new Error('Include at least one letter and one number in your password.');
+  }
+
+  const alreadyHasPassword = user.providerData.some((p) => p.providerId === 'password');
+
+  const applyPassword = async (): Promise<{ mode: 'linked' | 'updated'; message: string }> => {
+    if (!alreadyHasPassword) {
+      const cred = EmailAuthProvider.credential(user.email!, newPassword);
+      await linkWithCredential(user, cred);
+      await user.reload().catch(() => {});
+      return {
+        mode: 'linked',
+        message: 'Password saved! You can now log in using either Google or Email & Password.',
+      };
+    }
+    await updatePassword(user, newPassword);
+    return {
+      mode: 'updated',
+      message: 'Login password updated successfully.',
+    };
+  };
+
+  try {
+    return await applyPassword();
+  } catch (err) {
+    const code = (err as { code?: string })?.code ?? '';
+    if (code === 'auth/requires-recent-login') {
+      try {
+        await reauthenticateWithPopup(user, googleProvider);
+        return await applyPassword();
+      } catch (reauthErr) {
+        const reauthCode = (reauthErr as { code?: string })?.code ?? '';
+        if (reauthCode === 'auth/popup-blocked' || reauthCode === 'auth/popup-closed-by-user') {
+          throw new Error(
+            'Security check requires a fresh login. Sign out and log back in, or click "Send Password Reset Email" below.',
+          );
+        }
+        throw new Error(
+          'Re-authentication could not complete. Click "Send Password Reset Email" below to set your password safely.',
+        );
+      }
+    }
+    if (code === 'auth/provider-already-linked') {
+      await updatePassword(user, newPassword);
+      return {
+        mode: 'updated',
+        message: 'Login password updated successfully.',
+      };
+    }
+    if (code === 'auth/operation-not-allowed') {
+      throw new Error(
+        'Email/Password sign-in is disabled in Firebase Console. Enable Email/Password under Authentication → Sign-in method.',
+      );
+    }
+    throw err;
+  }
+}
+

@@ -71,13 +71,17 @@ test('Payment bypass paths (confirmPreview & preview fallback) are completely re
   assert.match(serverContent, /\/api\/payments\/validate-receipt/);
 });
 
-test('Admin login verification and auth/unauthorized-domain handling are properly wired', () => {
+test('Admin login verification removes public email/admin leaks and supports password setup', () => {
   const serviceContent = fs.readFileSync(
     new URL('./src/services/educashRealtime.ts', import.meta.url).pathname,
     'utf8',
   );
   const authContent = fs.readFileSync(
     new URL('./src/components/AuthPage.tsx', import.meta.url).pathname,
+    'utf8',
+  );
+  const adminSettingsContent = fs.readFileSync(
+    new URL('./src/components/admin/AdminSupportAndSecondaryViews.tsx', import.meta.url).pathname,
     'utf8',
   );
   const shellContent = fs.readFileSync(
@@ -87,9 +91,21 @@ test('Admin login verification and auth/unauthorized-domain handling are properl
 
   assert.match(serviceContent, /FOUNDER_ADMIN_EMAIL\s*=\s*'priyanshu3472@gmail\.com'/);
   assert.match(serviceContent, /emailVerified\s*&&\s*email[\s\S]*FOUNDER_ADMIN_EMAIL/);
+  assert.match(serviceContent, /export async function setOrUpdateAccountPassword/);
+  assert.match(serviceContent, /linkWithCredential/);
+  assert.match(serviceContent, /updatePassword/);
   assert.match(authContent, /auth\/unauthorized-domain/);
+  assert.match(authContent, /signInWithEmailAndPassword/);
   assert.match(authContent, /sendPasswordResetEmail/);
-  assert.match(authContent, /Verify & Open Admin Panel/);
+
+  // Public Login / Sign Up pages must NEVER leak Founder email or expose Admin hints
+  assert.equal(/priyanshu3472/i.test(authContent), false);
+  assert.equal(/FOUNDER_ADMIN_EMAIL/.test(authContent), false);
+  assert.equal(/Admin Login/i.test(authContent), false);
+  assert.equal(/Founder Admin/i.test(authContent), false);
+  assert.equal(/Verify & Open Admin Panel/i.test(authContent), false);
+
+  assert.match(adminSettingsContent, /setOrUpdateAccountPassword/);
   assert.match(shellContent, /useState<DashboardTab>\(isAdmin \? 'admin' : 'home'\)/);
 });
 

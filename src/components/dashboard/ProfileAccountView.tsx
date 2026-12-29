@@ -7,11 +7,14 @@ import {
   CheckCircle2,
   ChevronRight,
   Copy,
+  Eye,
+  EyeOff,
   FileText,
   Globe,
   Hourglass,
   KeyRound,
   Link2,
+  Lock,
   LogOut,
   MonitorSmartphone,
   Moon,
@@ -26,12 +29,17 @@ import {
   X,
 } from 'lucide-react';
 import { auth } from '../../lib/firebase';
+import {
+  hasEmailPasswordProvider,
+  setOrUpdateAccountPassword,
+} from '../../services/educashRealtime';
 import type { UserAccount } from '../../utils/affiliateEngine';
 import { LegalTermsModal } from '../LegalTermsModal';
 import { PWAInstallButton } from '../PWAInstallButton';
 import {
   normalizeFullName,
   normalizeIndianPhone,
+  validatePasswordUpdate,
 } from '../../utils/authValidation';
 import {
   DEFAULT_APP_PREFS,
@@ -146,6 +154,10 @@ export const ProfileAccountView: React.FC<ProfileAccountViewProps> = ({
   });
   const [securityMessage, setSecurityMessage] = useState<string | null>(null);
   const [passwordResetBusy, setPasswordResetBusy] = useState(false);
+  const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [showSecurityPassword, setShowSecurityPassword] = useState(false);
+  const [passwordLinked, setPasswordLinked] = useState(() => hasEmailPasswordProvider());
 
   // App Settings & Preferences persisted per user
   const [appPrefs, setAppPrefs] = useState<AppPreferences>(() => {
@@ -281,6 +293,30 @@ export const ProfileAccountView: React.FC<ProfileAccountViewProps> = ({
           err instanceof Error ? err.message : 'Unable to send password reset email.',
         );
       }
+    } finally {
+      setPasswordResetBusy(false);
+    }
+  };
+
+  const handleSetOrUpdatePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSecurityMessage(null);
+    const err = validatePasswordUpdate(newPasswordInput, confirmPasswordInput);
+    if (err) {
+      setSecurityMessage(err);
+      return;
+    }
+    setPasswordResetBusy(true);
+    try {
+      const res = await setOrUpdateAccountPassword(newPasswordInput);
+      setPasswordLinked(true);
+      setNewPasswordInput('');
+      setConfirmPasswordInput('');
+      setSecurityMessage(res.message);
+    } catch (error) {
+      setSecurityMessage(
+        error instanceof Error ? error.message : 'Unable to save login password.',
+      );
     } finally {
       setPasswordResetBusy(false);
     }
@@ -520,26 +556,70 @@ export const ProfileAccountView: React.FC<ProfileAccountViewProps> = ({
         </div>
 
         {/* Password & Sign-in Provider */}
-        <div className="pt-4 border-t border-slate-200 dark:border-[#1E2636] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <KeyRound className="w-4 h-4 text-[#D4AF37] mt-0.5 shrink-0" />
-            <div>
-              <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                Password &amp; Sign-In Recovery
-              </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Linked email: {user.email}
-              </p>
+        <div className="pt-4 border-t border-slate-200 dark:border-[#1E2636] space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <KeyRound className="w-4 h-4 text-[#D4AF37] mt-0.5 shrink-0" />
+              <div>
+                <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Password &amp; Sign-In Login
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Linked email: {user.email} &bull;{' '}
+                  {passwordLinked ? 'Email/Password Enabled' : 'Google-Only (Set Password Below)'}
+                </p>
+              </div>
             </div>
+            <button
+              type="button"
+              disabled={passwordResetBusy}
+              onClick={() => void handleTriggerPasswordReset()}
+              className="px-4 py-2 rounded-xl border border-[#D4AF37]/50 text-[#8A6508] dark:text-[#F3DC8B] text-xs font-semibold hover:bg-[#D4AF37]/10 cursor-pointer whitespace-nowrap"
+            >
+              {passwordResetBusy ? 'Sending...' : 'Send Reset Email'}
+            </button>
           </div>
-          <button
-            type="button"
-            disabled={passwordResetBusy}
-            onClick={() => void handleTriggerPasswordReset()}
-            className="px-4 py-2 rounded-xl border border-[#D4AF37]/50 text-[#8A6508] dark:text-[#F3DC8B] text-xs font-semibold hover:bg-[#D4AF37]/10 cursor-pointer whitespace-nowrap"
-          >
-            {passwordResetBusy ? 'Sending...' : 'Change / Reset Password'}
-          </button>
+
+          <form onSubmit={(e) => void handleSetOrUpdatePassword(e)} className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="relative">
+              <Lock className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type={showSecurityPassword ? 'text' : 'password'}
+                value={newPasswordInput}
+                onChange={(e) => setNewPasswordInput(e.target.value)}
+                placeholder="New password (min 8 chars)"
+                aria-label="New login password"
+                className="w-full pl-8 pr-9 py-2 rounded-xl bg-slate-50 dark:bg-[#0B0E14] border border-slate-200 dark:border-[#242E42] text-xs text-slate-900 dark:text-white focus:border-[#D4AF37] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowSecurityPassword((p) => !p)}
+                aria-label={showSecurityPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
+              >
+                {showSecurityPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              </button>
+            </div>
+            <input
+              type={showSecurityPassword ? 'text' : 'password'}
+              value={confirmPasswordInput}
+              onChange={(e) => setConfirmPasswordInput(e.target.value)}
+              placeholder="Confirm new password"
+              aria-label="Confirm new login password"
+              className="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-[#0B0E14] border border-slate-200 dark:border-[#242E42] text-xs text-slate-900 dark:text-white focus:border-[#D4AF37] focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={passwordResetBusy}
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E5B84B] text-[#0B0E14] text-xs font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              {passwordResetBusy
+                ? 'Saving...'
+                : passwordLinked
+                  ? 'Update Password'
+                  : 'Set Login Password'}
+            </button>
+          </form>
         </div>
 
         {/* Active Sessions & Devices */}

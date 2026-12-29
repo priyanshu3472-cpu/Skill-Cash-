@@ -23,7 +23,6 @@ import {
 } from 'firebase/auth';
 import { CINEMATIC_COURSES } from '../data/courses';
 import { auth, googleProvider } from '../lib/firebase';
-import { FOUNDER_ADMIN_EMAIL } from '../services/educashRealtime';
 import {
   COMMISSION_TIERS,
   formatWholeRupees,
@@ -184,9 +183,6 @@ export const AuthPage: React.FC<AuthPageProps> = ({
     password?: string;
     uid?: string;
   } | null>(null);
-
-  const isFounderAdminIdentifier =
-    loginValues.identifier.trim().toLowerCase() === FOUNDER_ADMIN_EMAIL;
 
   const setMappedError = (err: unknown) => {
     const mapped = mapAuthError(err);
@@ -425,13 +421,13 @@ export const AuthPage: React.FC<AuthPageProps> = ({
             <div className="space-y-4">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#F3DC8B] text-[11px] font-bold">
                 <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Founder Admin Verification</span>
+                <span>Email Verification</span>
               </div>
               <h1 className="text-2xl font-bold text-white tracking-tight">
-                Verify Admin Email
+                Verify Your Email
               </h1>
               <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                Admin email <span className="text-[#F3DC8B] font-semibold">{pendingAdminVerifyEmail}</span> is recognized, and requires email verification before entering the Admin Panel.
+                Your account <span className="text-[#F3DC8B] font-semibold">{pendingAdminVerifyEmail}</span> requires email verification before continuing to your dashboard.
               </p>
 
               {authNotice && (
@@ -466,7 +462,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E5B84B] text-[#0B0E14] font-bold text-sm cursor-pointer"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                <span>{authBusy ? 'Checking Verification...' : "I've Verified — Open Admin Panel"}</span>
+                <span>{authBusy ? 'Checking Verification...' : "I've Verified — Continue"}</span>
               </button>
 
               <button
@@ -735,17 +731,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 <div>
                   <h1 className="text-xl font-bold text-white tracking-tight">Welcome back</h1>
                   <p className="mt-1 text-xs text-slate-400">
-                    Sign in to access your EduCash courses, affiliate panel, or Founder Admin workspace.
+                    Sign in to access your EduCash courses and affiliate dashboard.
                   </p>
-
-                  {isFounderAdminIdentifier && (
-                    <div className="mt-3 rounded-xl bg-[#D4AF37]/12 border border-[#D4AF37]/45 px-3.5 py-2.5 flex items-start gap-2.5">
-                      <ShieldCheck className="w-4 h-4 text-[#F3DC8B] shrink-0 mt-0.5" />
-                      <div className="text-[11px] text-[#F3DC8B] leading-relaxed">
-                        <span className="font-bold">Founder Admin Email Recognized:</span> Verify with your password or Continue with Google to open the Admin Panel directly.
-                      </div>
-                    </div>
-                  )}
 
                   <form onSubmit={handleLoginSubmit} noValidate className="mt-4 space-y-3.5">
                     <div>
@@ -818,27 +805,12 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                       disabled={authBusy}
                       className="w-full mt-2 inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E5B84B] text-[#0B0E14] font-bold text-sm transition-all cursor-pointer"
                     >
-                      <span>
-                        {isFounderAdminIdentifier ? 'Verify & Open Admin Panel' : 'Login to Dashboard'}
-                      </span>
+                      <span>Login to Dashboard</span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
                   </form>
 
                   <div className="mt-4 pt-3.5 border-t border-white/[0.08] flex flex-col items-center gap-2 text-xs text-slate-400">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAuthError(null);
-                        setAuthNotice(null);
-                        setLoginErrors({});
-                        setLoginValues((prev) => ({ ...prev, identifier: FOUNDER_ADMIN_EMAIL }));
-                      }}
-                      className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#F3DC8B] hover:underline cursor-pointer"
-                    >
-                      <ShieldCheck className="w-3.5 h-3.5" />
-                      <span>Admin Login ({FOUNDER_ADMIN_EMAIL})</span>
-                    </button>
                     <p>
                       New to EduCash?{' '}
                       <button

@@ -6,6 +6,7 @@ import {
   validateFullName,
   normalizeFullName,
   validateIndianPhone,
+  validatePasswordUpdate,
   isSafeExternalHttpUrl,
   getNextSlideIndex,
   getPrevSlideIndex,
@@ -109,3 +110,13 @@ test('carousel slide helpers wrap forward, backward, and format counter cleanly'
   assert.equal(formatSlideCounter(0, 5), '01 / 05');
   assert.equal(formatSlideCounter(4, 5), '05 / 05');
 });
+
+test('validatePasswordUpdate enforces length, letter+number complexity, and confirmation match', () => {
+  assert.ok(validatePasswordUpdate('', ''));
+  assert.ok(validatePasswordUpdate('short1', 'short1'));
+  assert.ok(validatePasswordUpdate('onlyletters', 'onlyletters'));
+  assert.ok(validatePasswordUpdate('12345678', '12345678'));
+  assert.ok(validatePasswordUpdate('StrongPass1', 'Mismatch1'));
+  assert.equal(validatePasswordUpdate('StrongPass1', 'StrongPass1'), null);
+});
+
