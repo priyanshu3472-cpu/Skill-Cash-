@@ -18,6 +18,7 @@ import type {
   TicketCategory,
   TicketMessageItem,
 } from '../../services/educashRealtime';
+import { isSafeRasterImageDataUrl } from '../../utils/authValidation';
 
 // Modular channel registry so future modules (e.g., 'meetings') can plug in cleanly.
 export type ChatsTabKey = 'broadcast' | 'tickets';
@@ -530,15 +531,16 @@ export const ChatsSupportView: React.FC<ChatsSupportViewProps> = ({
                     <TicketLiveStepper status={selectedTicket.status} />
                   </div>
 
-                  {selectedTicket.attachmentDataUrl && (
-                    <div className="rounded-xl border border-[#D4AF37]/30 p-2 bg-slate-50 dark:bg-[#0B0E14]">
-                      <img
-                        src={selectedTicket.attachmentDataUrl}
-                        alt={selectedTicket.attachmentName || 'Ticket attachment'}
-                        className="max-h-40 rounded-lg object-contain mx-auto"
-                      />
-                    </div>
-                  )}
+                  {selectedTicket.attachmentDataUrl &&
+                    isSafeRasterImageDataUrl(selectedTicket.attachmentDataUrl) && (
+                      <div className="rounded-xl border border-[#D4AF37]/30 p-2 bg-slate-50 dark:bg-[#0B0E14]">
+                        <img
+                          src={selectedTicket.attachmentDataUrl}
+                          alt={selectedTicket.attachmentName || 'Ticket attachment'}
+                          className="max-h-40 rounded-lg object-contain mx-auto"
+                        />
+                      </div>
+                    )}
 
                   <div className="space-y-2.5 max-h-[300px] overflow-y-auto pr-1">
                     {ticketMessages.map((msg) => {
@@ -923,15 +925,16 @@ export const ChatsSupportView: React.FC<ChatsSupportViewProps> = ({
                   </div>
                 </div>
 
-                {selectedTicket.attachmentDataUrl && (
-                  <div className="rounded-xl bg-slate-50 dark:bg-[#0B0E14] border border-[#D4AF37]/30 p-2">
-                    <img
-                      src={selectedTicket.attachmentDataUrl}
-                      alt={selectedTicket.attachmentName || 'Ticket attachment'}
-                      className="max-h-32 rounded-lg object-contain mx-auto"
-                    />
-                  </div>
-                )}
+                {selectedTicket.attachmentDataUrl &&
+                  isSafeRasterImageDataUrl(selectedTicket.attachmentDataUrl) && (
+                    <div className="rounded-xl bg-slate-50 dark:bg-[#0B0E14] border border-[#D4AF37]/30 p-2">
+                      <img
+                        src={selectedTicket.attachmentDataUrl}
+                        alt={selectedTicket.attachmentName || 'Ticket attachment'}
+                        className="max-h-32 rounded-lg object-contain mx-auto"
+                      />
+                    </div>
+                  )}
 
                 {/* Thread Messages */}
                 <div className="space-y-3 max-h-[250px] overflow-y-auto pr-1 pt-1">

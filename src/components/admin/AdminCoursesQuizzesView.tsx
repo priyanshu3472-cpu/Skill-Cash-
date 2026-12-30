@@ -157,6 +157,7 @@ export const AdminCoursesQuizzesView: React.FC<AdminCoursesQuizzesViewProps> = (
     accentColor: string;
   } | null>(null);
   const [savingCampaign, setSavingCampaign] = useState(false);
+  const [campaignError, setCampaignError] = useState<string | null>(null);
 
   // AI Quiz Preview Modal
   const [quizPreviewLoading, setQuizPreviewLoading] = useState(false);
@@ -429,6 +430,7 @@ export const AdminCoursesQuizzesView: React.FC<AdminCoursesQuizzesViewProps> = (
   };
 
   const openNewCampaignModal = () => {
+    setCampaignError(null);
     setEditingCampaign({
       partnerName: '',
       badgeLabel: 'Official Partner',
@@ -445,15 +447,23 @@ export const AdminCoursesQuizzesView: React.FC<AdminCoursesQuizzesViewProps> = (
   const handleSaveCampaignSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingCampaign || editingCampaign.partnerName.trim().length < 2) return;
+    const cleanUrl = (editingCampaign.targetUrl.trim() || 'https://educash.com').slice(0, 600);
+    if (!isSafeExternalHttpUrl(cleanUrl)) {
+      setCampaignError('Sponsor Destination URL must start with https:// or http://.');
+      return;
+    }
+    setCampaignError(null);
     setSavingCampaign(true);
     try {
       await onSaveCampaign({
         ...editingCampaign,
         partnerName: editingCampaign.partnerName.trim(),
         badgeLabel: editingCampaign.badgeLabel.trim() || 'Partner',
-        targetUrl: editingCampaign.targetUrl.trim() || 'https://educash.com',
+        targetUrl: cleanUrl,
       });
       setEditingCampaign(null);
+    } catch (err) {
+      setCampaignError(err instanceof Error ? err.message : 'Unable to save campaign.');
     } finally {
       setSavingCampaign(false);
     }
@@ -1619,12 +1629,17 @@ export const AdminCoursesQuizzesView: React.FC<AdminCoursesQuizzesViewProps> = (
                 type="url"
                 required
                 value={editingCampaign.targetUrl}
-                onChange={(e) =>
-                  setEditingCampaign({ ...editingCampaign, targetUrl: e.target.value })
-                }
+                onChange={(e) => {
+                  setCampaignError(null);
+                  setEditingCampaign({ ...editingCampaign, targetUrl: e.target.value });
+                }}
                 className="w-full h-9 px-3 rounded-lg border border-slate-300 text-xs text-slate-900"
               />
             </div>
+
+            {campaignError && (
+              <p className="text-xs text-rose-600 font-medium">{campaignError}</p>
+            )}
 
             <div className="flex justify-end gap-2 pt-2">
               <button

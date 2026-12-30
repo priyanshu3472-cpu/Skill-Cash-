@@ -231,6 +231,12 @@ export function isSafeExternalHttpUrl(rawUrl: string): boolean {
   }
 }
 
+export function isSafeRasterImageDataUrl(rawUrl: string): boolean {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed || trimmed.length > 280000) return false;
+  return /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed);
+}
+
 export function validatePasswordUpdate(
   newPassword: string,
   confirmPassword: string,

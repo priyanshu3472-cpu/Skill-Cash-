@@ -150,6 +150,13 @@ export interface AdminWorkspaceProps {
     published: boolean;
   }) => Promise<void>;
   onDeleteResource: (resourceId: string) => Promise<void>;
+  onCreateSponsoredUser?: (params: {
+    fullName: string;
+    email: string;
+    phone?: string;
+    password: string;
+    tierId: TierId;
+  }) => Promise<{ account: UserAccount; grantOrderId: string }>;
 }
 
 const SECTION_META: Record<AdminSectionId, { title: string; breadcrumb?: string }> = {
@@ -225,6 +232,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = (props) => {
     resources,
     onSaveResource,
     onDeleteResource,
+    onCreateSponsoredUser,
   } = props;
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -551,6 +559,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = (props) => {
               users={users}
               courses={courses}
               searchQuery={globalSearch}
+              onCreateSponsoredUser={onCreateSponsoredUser}
             />
           )}
 

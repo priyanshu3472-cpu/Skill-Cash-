@@ -7,6 +7,16 @@ export function resetRememberedPaymentBase(): void {
   rememberedPaymentBase = null;
 }
 
+const EXACT_ALLOWED_HTTPS_HOSTS = new Set([
+  'skill-cash.biou.workers.dev',
+  'educash.pages.dev',
+  'optical-pulsar-q6vp2.web.app',
+  'optical-pulsar-q6vp2.firebaseapp.com',
+]);
+
+const PROJECT_CLOUD_RUN_HOST_RE =
+  /^ais-(?:pre|dev)-[a-z0-9-]+-753927247084\.asia-east1\.run\.app$/;
+
 export function isAllowedPaymentCorsOrigin(origin: string | undefined, appUrl?: string): boolean {
   if (!origin) return false;
   let parsed: URL;
@@ -28,13 +38,7 @@ export function isAllowedPaymentCorsOrigin(origin: string | undefined, appUrl?: 
     return false;
   }
 
-  if (
-    host.endsWith('.run.app') ||
-    host.endsWith('.workers.dev') ||
-    host.endsWith('.pages.dev') ||
-    host.endsWith('.web.app') ||
-    host.endsWith('.firebaseapp.com')
-  ) {
+  if (EXACT_ALLOWED_HTTPS_HOSTS.has(host) || PROJECT_CLOUD_RUN_HOST_RE.test(host)) {
     return true;
   }
 
@@ -143,7 +147,7 @@ export async function fetchPaymentJson<T extends { ok?: boolean; error?: string 
             sawStaticHostFallback = true;
           }
           lastError = sawStaticHostFallback
-            ? 'Payment backend is not active on this domain yet. Deploy the Cloudflare Worker API with FAMGATEWAY_SECRET_KEY or open the live AI Studio app URL.'
+            ? 'Payment backend is not active on this domain yet. Deploy the Cloudflare Worker API with your payment secret or open the live AI Studio app URL.'
             : 'Payment gateway returned HTML instead of JSON. Please retry.';
           continue;
         }
@@ -161,7 +165,7 @@ export async function fetchPaymentJson<T extends { ok?: boolean; error?: string 
       };
     } catch {
       lastError = sawStaticHostFallback
-        ? 'Payment backend is not active on this domain yet. Deploy the Cloudflare Worker API with FAMGATEWAY_SECRET_KEY or open the live AI Studio app URL.'
+        ? 'Payment backend is not active on this domain yet. Deploy the Cloudflare Worker API with your payment secret or open the live AI Studio app URL.'
         : 'Unable to reach FamGateway UPI payment service. Check your internet and tap Retry.';
     }
   }

@@ -94,6 +94,8 @@ function jsonResponse(
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
       ...corsHeaders,
     },
   });
@@ -411,7 +413,10 @@ export default {
         const resultObj = (data.result ?? data.data ?? data) as Record<string, unknown>;
         const remoteStatus = String(resultObj.status ?? data.status ?? '').toUpperCase();
         const remoteAmountRaw = resultObj.amount ?? data.amount;
-        const remoteAmount = remoteAmountRaw !== undefined ? Number(remoteAmountRaw) : tokenSession.amount;
+        const remoteAmount =
+          remoteAmountRaw !== undefined && remoteAmountRaw !== null && remoteAmountRaw !== ''
+            ? Number(remoteAmountRaw)
+            : tokenSession.amount;
 
         if (
           (remoteStatus === 'SUCCESS' || remoteStatus === 'COMPLETED' || remoteStatus === 'PAID') &&
@@ -484,7 +489,14 @@ export default {
       const uid = typeof body.uid === 'string' ? body.uid.trim() : '';
       const receipt = body.receipt as Record<string, unknown> | undefined;
 
-      if (!isValidOrderId(orderId) || !isValidPackId(packId) || !uid || !receipt || typeof receipt !== 'object') {
+      if (
+        !isValidOrderId(orderId) ||
+        !isValidPackId(packId) ||
+        !uid ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail) ||
+        !receipt ||
+        typeof receipt !== 'object'
+      ) {
         return jsonResponse({ ok: false, verified: false, error: 'Missing order verification fields.' }, 400, cors);
       }
 
@@ -502,7 +514,8 @@ export default {
         rPackId !== packId ||
         rAmount !== canonicalPack.packagePrice ||
         !rUtr ||
-        (buyerEmail && rEmail !== buyerEmail) ||
+        !rEmail ||
+        rEmail !== buyerEmail ||
         !/^[a-f0-9]{64}$/.test(rSig)
       ) {
         return jsonResponse({ ok: false, verified: false, error: 'Receipt mismatch or invalid payload.' }, 403, cors);

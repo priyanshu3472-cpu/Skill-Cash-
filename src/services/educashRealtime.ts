@@ -1,7 +1,13 @@
+import { deleteApp, initializeApp } from 'firebase/app';
 import {
   EmailAuthProvider,
+  createUserWithEmailAndPassword,
+  getAuth,
   linkWithCredential,
   reauthenticateWithPopup,
+  sendEmailVerification,
+  signInWithEmailAndPassword,
+  signOut,
   updatePassword,
 } from 'firebase/auth';
 import {
@@ -25,6 +31,7 @@ import {
   OperationType,
   auth,
   db,
+  firebaseConfig,
   googleProvider,
   handleFirestoreError,
 } from '../lib/firebase';
@@ -32,6 +39,7 @@ import type { IssuedCertificateRecord } from '../utils/learningWorkspace';
 import { fetchPaymentJson } from '../utils/paymentClient';
 import {
   evaluateUserProgression,
+  getTierById,
   routePurchaseFunds,
   type PayoutMethod,
   type PurchaseOrderRecord,
@@ -41,8 +49,13 @@ import {
   type WithdrawalStatus,
 } from '../utils/affiliateEngine';
 import {
+  isSafeExternalHttpUrl,
+  isSafeRasterImageDataUrl,
   normalizeFullName,
   normalizeIndianPhone,
+  validateFullName,
+  validateIndianPhone,
+  validatePasswordUpdate,
 } from '../utils/authValidation';
 import {
   generateCandidateReferralCode,
@@ -290,6 +303,12 @@ export async function completeUserOnboarding(params: {
     throw new Error('Verified FamGateway payment is required before creating an account.');
   }
 
+  const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+  const verifyHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (idToken) {
+    verifyHeaders.Authorization = `Bearer ${idToken}`;
+  }
+
   const verifyResult = await fetchPaymentJson<{
     ok?: boolean;
     verified?: boolean;
@@ -297,7 +316,7 @@ export async function completeUserOnboarding(params: {
     error?: string;
   }>('/api/payments/validate-receipt', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: verifyHeaders,
     body: JSON.stringify({
       receipt: params.paymentReceipt,
       orderId: cleanPaymentOrderId,
@@ -419,7 +438,7 @@ export async function completeUserOnboarding(params: {
   }
 
   const reservedCode = txResult.reservedCode;
-  const orderId = sanitizeFirestoreId('ORD');
+  const orderId = `ORD-${cleanPaymentOrderId}`;
   const order = routePurchaseFunds({
     orderId,
     userId: params.uid,
@@ -455,7 +474,7 @@ export async function completeUserOnboarding(params: {
   }
 
   if (referredByUid) {
-    const referralId = sanitizeFirestoreId('REF');
+    const referralId = `REF-${order.orderId}`;
     try {
       await setDoc(doc(db, 'referrals', referralId), {
         id: referralId,
@@ -476,7 +495,7 @@ export async function completeUserOnboarding(params: {
     }
 
     if (order.passiveReferrerUid && order.passiveOverrideCommission > 0) {
-      const passiveRefId = sanitizeFirestoreId('REFP');
+      const passiveRefId = `REFP-${order.orderId}`;
       try {
         await setDoc(doc(db, 'referrals', passiveRefId), {
           id: passiveRefId,
@@ -725,7 +744,7 @@ export async function createSupportTicket(params: {
   if (params.attachmentName) {
     ticketDoc.attachmentName = params.attachmentName.slice(0, 140);
   }
-  if (params.attachmentDataUrl && params.attachmentDataUrl.length <= 275000) {
+  if (params.attachmentDataUrl && isSafeRasterImageDataUrl(params.attachmentDataUrl)) {
     ticketDoc.attachmentDataUrl = params.attachmentDataUrl;
   }
 
@@ -937,7 +956,15 @@ export async function saveHubResource(params: {
   if (params.moduleTitle) payload.moduleTitle = params.moduleTitle.trim().slice(0, 140);
   if (params.description) payload.description = params.description.trim().slice(0, 600);
   if (params.filename) payload.filename = params.filename.trim().slice(0, 140);
-  if (params.url) payload.url = params.url.trim().slice(0, 600);
+  if (params.url) {
+    const cleanUrl = params.url.trim().slice(0, 600);
+    if (cleanUrl && !isSafeExternalHttpUrl(cleanUrl)) {
+      throw new Error('Resource URL must start with https:// or http://.');
+    }
+    if (cleanUrl) {
+      payload.url = cleanUrl;
+    }
+  }
   if (params.sections && params.sections.length > 0) {
     payload.sections = params.sections.slice(0, 25).map((s) => s.slice(0, 600));
   }
@@ -1577,6 +1604,10 @@ export async function saveBrandCampaign(params: {
   adminUid: string;
 }): Promise<string> {
   const id = params.id || sanitizeFirestoreId('camp');
+  const cleanTargetUrl = (params.targetUrl || 'https://educash.com').trim().slice(0, 600);
+  if (!isSafeExternalHttpUrl(cleanTargetUrl)) {
+    throw new Error('Sponsor destination URL must start with https:// or http://.');
+  }
   const existingSnap = await getDoc(doc(db, 'brandCampaigns', id));
   const payload: Record<string, unknown> = {
     id,
@@ -1586,7 +1617,7 @@ export async function saveBrandCampaign(params: {
     placement: params.placement,
     clickRate: Math.max(0, Math.min(100, Number(params.clickRate) || 0)),
     earningsInr: Math.max(0, Math.floor(Number(params.earningsInr) || 0)),
-    targetUrl: (params.targetUrl || 'https://educash.com').trim().slice(0, 600),
+    targetUrl: cleanTargetUrl,
     status: params.status,
     accentColor: (params.accentColor || '#C9A227').trim().slice(0, 24),
     updatedByUid: params.adminUid,
@@ -1849,4 +1880,183 @@ export async function setOrUpdateAccountPassword(
     throw err;
   }
 }
+
+export async function createSponsoredUserByAdmin(params: {
+  fullName: string;
+  email: string;
+  phone?: string;
+  password: string;
+  tierId: TierId;
+}): Promise<{ account: UserAccount; grantOrderId: string }> {
+  if (!auth.currentUser) {
+    throw new Error('Admin session expired. Sign in again to create sponsored accounts.');
+  }
+
+  const nameError = validateFullName(params.fullName);
+  if (nameError) {
+    throw new Error(nameError);
+  }
+  const trimmedName = normalizeFullName(params.fullName).slice(0, 80);
+  const firstName = (trimmedName.split(/\s+/)[0] || 'Learner').slice(0, 40);
+
+  const cleanEmail = (params.email || '').trim().toLowerCase().slice(0, 120);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new Error('Enter a valid email address for the learner.');
+  }
+
+  const rawPhone = (params.phone ?? '').trim();
+  let cleanPhone = '0000000000';
+  if (rawPhone) {
+    const phoneError = validateIndianPhone(rawPhone);
+    if (phoneError) {
+      throw new Error(phoneError);
+    }
+    cleanPhone = normalizeIndianPhone(rawPhone);
+  }
+
+  const passwordError = validatePasswordUpdate(params.password, params.password);
+  if (passwordError) {
+    throw new Error(passwordError);
+  }
+
+  const tier = getTierById(params.tierId);
+  const secondaryApp = initializeApp(
+    firebaseConfig,
+    `educash-admin-sponsor-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+  );
+  const secondaryAuth = getAuth(secondaryApp);
+
+  let targetUid = '';
+  try {
+    try {
+      const cred = await createUserWithEmailAndPassword(secondaryAuth, cleanEmail, params.password);
+      targetUid = cred.user.uid;
+      void sendEmailVerification(cred.user).catch(() => {});
+    } catch (authErr) {
+      const code = (authErr as { code?: string })?.code ?? '';
+      if (code === 'auth/email-already-in-use') {
+        try {
+          const existingCred = await signInWithEmailAndPassword(
+            secondaryAuth,
+            cleanEmail,
+            params.password,
+          );
+          targetUid = existingCred.user.uid;
+        } catch {
+          throw new Error(
+            'This email is already registered in Firebase Auth with a different password or Google sign-in. Ask the learner to reset their password or use another email.',
+          );
+        }
+      } else if (code === 'auth/operation-not-allowed') {
+        throw new Error(
+          'Email/Password sign-in is disabled in Firebase Console. Enable Email/Password under Authentication → Sign-in method.',
+        );
+      } else if (code === 'auth/weak-password') {
+        throw new Error('Choose a stronger password (at least 8 characters with letters & numbers).');
+      } else {
+        throw authErr;
+      }
+    }
+  } finally {
+    await signOut(secondaryAuth).catch(() => {});
+    await deleteApp(secondaryApp).catch(() => {});
+  }
+
+  if (!targetUid) {
+    throw new Error('Could not obtain Firebase user ID for the sponsored account.');
+  }
+
+  const grantOrderId = sanitizeFirestoreId('ADM');
+  const userDocRef = doc(db, 'users', targetUid);
+  let reservedCode = '';
+
+  try {
+    reservedCode = await runTransaction(db, async (tx) => {
+      const existingUser = await tx.get(userDocRef);
+      if (existingUser.exists() && existingUser.data().hasCompletedPurchase === true) {
+        throw new Error('This learner already has an active EduCash pack in Firestore.');
+      }
+
+      let candidate = '';
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        const nextCandidate = generateCandidateReferralCode(trimmedName);
+        const codeSnap = await tx.get(doc(db, 'referralCodes', nextCandidate));
+        if (!codeSnap.exists()) {
+          candidate = nextCandidate;
+          break;
+        }
+      }
+      if (!candidate) {
+        throw new Error('Unable to reserve a unique referral code. Please try again.');
+      }
+
+      tx.set(doc(db, 'referralCodes', candidate), {
+        code: candidate,
+        referrerUid: targetUid,
+        referrerFirstName: firstName,
+        activeTierId: tier.id,
+        uplineUid: null,
+        createdAt: serverTimestamp(),
+      });
+
+      tx.set(userDocRef, {
+        userId: targetUid,
+        fullName: trimmedName,
+        firstName,
+        email: cleanEmail,
+        phone: cleanPhone,
+        referralCode: candidate,
+        referredBy: null,
+        referredByCode: null,
+        tierId: tier.id,
+        totalReferrals: 0,
+        withdrawalUnlocked: false,
+        hasCompletedPurchase: true,
+        paidOrderId: grantOrderId,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      return candidate;
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('already has an active EduCash pack')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.WRITE, `users/${targetUid}`);
+  }
+
+  const notifId = sanitizeFirestoreId('notif');
+  void setDoc(doc(db, 'notifications', notifId), {
+    id: notifId,
+    targetUid,
+    title: `${tier.packName} Activated`,
+    body: `Your complimentary ${tier.packName} (₹${tier.packagePrice.toLocaleString('en-IN')}) access is ready. Start learning from My Courses.`,
+    kind: 'broadcast',
+    refId: grantOrderId,
+    read: false,
+    createdAt: serverTimestamp(),
+  }).catch(() => {});
+
+  const nowIso = new Date().toISOString();
+  return {
+    account: {
+      userId: targetUid,
+      fullName: trimmedName,
+      firstName,
+      email: cleanEmail,
+      phone: cleanPhone,
+      referralCode: reservedCode,
+      referredBy: null,
+      tierId: tier.id,
+      totalReferrals: 0,
+      withdrawalUnlocked: false,
+      hasCompletedPurchase: true,
+      paidOrderId: grantOrderId,
+      createdAt: nowIso,
+    },
+    grantOrderId,
+  };
+}
+
 

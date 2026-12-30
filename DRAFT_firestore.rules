@@ -122,7 +122,7 @@ service cloud.firestore {
         (data.unlockProofRefIds.size() == 0 || isValidId(data.unlockProofRefIds[0]))
       ))
       && data.hasCompletedPurchase is bool
-      && (!('paidOrderId' in data) || (data.paidOrderId is string && data.paidOrderId.matches('^FAM-[A-Za-z0-9_\\-]{6,60}$')))
+      && (!('paidOrderId' in data) || (data.paidOrderId is string && data.paidOrderId.matches('^(FAM|ADM)-[A-Za-z0-9_\\-]{6,60}$')))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -258,7 +258,11 @@ service cloud.firestore {
       && data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 140
       && data.description is string && data.description.size() >= 5 && data.description.size() <= 2000
       && (!('attachmentName' in data) || (data.attachmentName is string && data.attachmentName.size() <= 140))
-      && (!('attachmentDataUrl' in data) || (data.attachmentDataUrl is string && data.attachmentDataUrl.size() <= 280000))
+      && (!('attachmentDataUrl' in data) || (
+        data.attachmentDataUrl is string &&
+        data.attachmentDataUrl.size() <= 280000 &&
+        data.attachmentDataUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+      ))
       && data.status in ['Submitted', 'In Progress', 'Resolved']
       && data.priority in ['Normal', 'High']
       && data.assignedLabel is string && data.assignedLabel.size() <= 80
@@ -301,7 +305,7 @@ service cloud.firestore {
       && (!('description' in data) || (data.description is string && data.description.size() <= 600))
       && data.kind in ['pdf', 'banner', 'swipe', 'link', 'video']
       && (!('filename' in data) || (data.filename is string && data.filename.size() <= 140))
-      && (!('url' in data) || (data.url is string && data.url.size() <= 600))
+      && (!('url' in data) || (data.url is string && data.url.size() <= 600 && (data.url == '' || data.url.matches('^https?://.*'))))
       && (!('sections' in data) || (
         data.sections is list &&
         data.sections.size() <= 25 &&
@@ -373,7 +377,7 @@ service cloud.firestore {
       && data.placement in ['Student Dashboard & Course Sidebar', 'Payout Page & Affiliate Toolkit', 'Creative Toolkit Tab']
       && data.clickRate is number && data.clickRate >= 0 && data.clickRate <= 100
       && data.earningsInr is int && data.earningsInr >= 0 && data.earningsInr <= 100000000
-      && data.targetUrl is string && data.targetUrl.size() <= 600
+      && data.targetUrl is string && data.targetUrl.size() >= 8 && data.targetUrl.size() <= 600 && data.targetUrl.matches('^https?://.*')
       && data.status in ['Active', 'Paused', 'Pending Approval']
       && (!('accentColor' in data) || (data.accentColor is string && data.accentColor.size() <= 24))
       && isValidId(data.updatedByUid)
@@ -446,16 +450,24 @@ service cloud.firestore {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
       allow create: if isSignedIn() && isValidId(userId)
-        && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().totalReferrals == 0
         && incoming().withdrawalUnlocked == false
         && incoming().hasCompletedPurchase == true
         && incoming().paidOrderId is string
-        && incoming().paidOrderId.matches('^FAM-[A-Za-z0-9_\\-]{6,60}$')
-        && (request.auth.token.email is string && incoming().email.lower() == request.auth.token.email.lower())
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isOwner(userId)
+            && incoming().paidOrderId.matches('^FAM-[A-Za-z0-9_\\-]{6,60}$')
+            && (request.auth.token.email is string && incoming().email.lower() == request.auth.token.email.lower())
+          )
+          || (
+            isAdmin()
+            && incoming().paidOrderId.matches('^ADM-[A-Za-z0-9_\\-]{6,60}$')
+          )
+        );
       allow update: if isSignedIn() && isValidId(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().userId == existing().userId
@@ -503,7 +515,7 @@ service cloud.firestore {
       allow create: if isSignedIn()
         && isValidRefCode(code)
         && isValidReferralCodeRecord(incoming(), code)
-        && incoming().referrerUid == request.auth.uid
+        && (incoming().referrerUid == request.auth.uid || isAdmin())
         && incoming().createdAt == request.time;
       allow update: if isSignedIn()
         && isValidRefCode(code)
@@ -540,6 +552,26 @@ service cloud.firestore {
         && incoming().referredUid == request.auth.uid
         && incoming().packagePrice in [499, 2999, 5999, 9999, 19999]
         && incoming().commissionAmount <= incoming().packagePrice
+        && incoming().commissionAmount * 100 <= incoming().packagePrice * 71
+        && exists(/databases/$(database)/documents/orders/$(incoming().orderId))
+        && get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.userId == request.auth.uid
+        && get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.packagePrice == incoming().packagePrice
+        && get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.isDirectFounderSale == false
+        && (
+          (
+            referralId == 'REF-' + incoming().orderId
+            && (!('overrideType' in incoming()) || incoming().overrideType == 'direct')
+            && incoming().referrerUid == get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.referredBy
+            && incoming().commissionAmount == get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.affiliateCommission
+          )
+          || (
+            referralId == 'REFP-' + incoming().orderId
+            && incoming().overrideType == 'passive_t1'
+            && incoming().referrerUid == get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.passiveReferrerUid
+            && incoming().commissionAmount == get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.passiveOverrideCommission
+            && incoming().commissionAmount > 0
+          )
+        )
         && incoming().createdAt == request.time;
       allow update: if isAdmin() && isValidId(referralId)
         && isValidReferralEvent(incoming(), referralId)
@@ -569,6 +601,14 @@ service cloud.firestore {
         && incoming().paymentProvider == 'FamGateway'
         && incoming().paymentOrderId is string
         && incoming().paymentOrderId.matches('^FAM-[A-Za-z0-9_\\-]{6,60}$')
+        && (
+          isAdmin() || (
+            orderId == 'ORD-' + incoming().paymentOrderId
+            && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.paidOrderId == incoming().paymentOrderId
+            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.referredBy == incoming().referredBy
+          )
+        )
         && ('passiveOverrideCommission' in incoming())
         && incoming().affiliateCommission + incoming().passiveOverrideCommission + incoming().founderFundAmount == incoming().packagePrice
         && incoming().founderFundAmount * 100 >= incoming().packagePrice * 29
@@ -715,6 +755,7 @@ service cloud.firestore {
         && isValidWithdrawalRequest(incoming(), withdrawalId)
         && incoming().userId == request.auth.uid
         && incoming().status == 'Processing'
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.hasCompletedPurchase == true
         && (
           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.withdrawalUnlocked == true ||
           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.totalReferrals >= 2

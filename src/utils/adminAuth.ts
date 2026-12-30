@@ -141,6 +141,76 @@ async function fetchGooglePublicCerts(): Promise<Record<string, string>> {
   return certs;
 }
 
+export function validateFirebaseUserClaims(
+  claims: FirebaseJwtClaims,
+  options?: { projectId?: string; nowSeconds?: number },
+): { ok: true; uid: string; email: string; emailVerified: boolean } | { ok: false; status: 401 | 403; error: string } {
+  const projectId = options?.projectId ?? FIREBASE_PROJECT_ID;
+  const nowSeconds = options?.nowSeconds ?? Math.floor(Date.now() / 1000);
+
+  const uid = String(claims.sub || claims.user_id || '').trim();
+  if (!uid) {
+    return { ok: false, status: 401, error: 'Token missing authenticated user ID.' };
+  }
+  if (claims.aud !== projectId) {
+    return { ok: false, status: 401, error: 'Token audience does not match EduCash Firebase project.' };
+  }
+  if (claims.iss !== `https://securetoken.google.com/${projectId}`) {
+    return { ok: false, status: 401, error: 'Token issuer invalid.' };
+  }
+  if (typeof claims.exp !== 'number' || claims.exp <= nowSeconds) {
+    return { ok: false, status: 401, error: 'Authentication token expired.' };
+  }
+  if (typeof claims.iat !== 'number' || claims.iat > nowSeconds + 300) {
+    return { ok: false, status: 401, error: 'Authentication token issued-at timestamp invalid.' };
+  }
+
+  return {
+    ok: true,
+    uid,
+    email: String(claims.email ?? '').trim().toLowerCase(),
+    emailVerified: Boolean(claims.email_verified),
+  };
+}
+
+export async function verifyFirebaseUserBearerHeader(
+  authHeader: string | undefined,
+  options?: { projectId?: string; nowSeconds?: number },
+): Promise<{ ok: true; uid: string; email: string; emailVerified: boolean } | { ok: false; status: 401 | 403; error: string }> {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return { ok: false, status: 401, error: 'Missing Authorization Bearer token.' };
+  }
+  const token = authHeader.slice('Bearer '.length).trim();
+  if (!token) {
+    return { ok: false, status: 401, error: 'Empty Bearer token.' };
+  }
+
+  const decoded = decodeJwtSegments(token);
+  if (!decoded) {
+    return { ok: false, status: 401, error: 'Malformed Bearer token.' };
+  }
+  if (decoded.header.alg !== 'RS256' || !decoded.header.kid) {
+    return { ok: false, status: 401, error: 'Unsupported token algorithm or missing key ID.' };
+  }
+
+  try {
+    const certMap = await fetchGooglePublicCerts();
+    const pem = certMap[decoded.header.kid];
+    if (!pem) {
+      return { ok: false, status: 401, error: 'Signing certificate not recognized for token.' };
+    }
+    const verifier = crypto.createVerify('RSA-SHA256');
+    verifier.update(decoded.signingInput);
+    verifier.end();
+    if (!verifier.verify(pem, decoded.signature)) {
+      return { ok: false, status: 401, error: 'Invalid Firebase token signature.' };
+    }
+    return validateFirebaseUserClaims(decoded.claims, options);
+  } catch {
+    return { ok: false, status: 401, error: 'Token verification temporarily unavailable.' };
+  }
+}
+
 export async function verifyFirebaseAdminBearerHeader(
   authHeader: string | undefined,
 ): Promise<{ ok: true; uid: string; email: string } | { ok: false; status: 401 | 403; error: string }> {

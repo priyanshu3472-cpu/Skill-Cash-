@@ -17,6 +17,8 @@ import {
   ShieldCheck,
   Trash2,
   UserCheck,
+  UserPlus,
+  X,
 } from 'lucide-react';
 import { auth } from '../../lib/firebase';
 import {
@@ -29,12 +31,18 @@ import {
   type TicketStatus,
 } from '../../services/educashRealtime';
 import {
+  COMMISSION_TIERS,
   formatWholeRupees,
   getTierById,
   type PurchaseOrderRecord,
+  type TierId,
   type UserAccount,
 } from '../../utils/affiliateEngine';
-import { validatePasswordUpdate } from '../../utils/authValidation';
+import {
+  validateFullName,
+  validateIndianPhone,
+  validatePasswordUpdate,
+} from '../../utils/authValidation';
 import {
   buildLearnerProgressRows,
   type AdminCourseRecord,
@@ -325,9 +333,108 @@ export const AdminLearnersView: React.FC<{
   users: UserAccount[];
   courses: AdminCourseRecord[];
   searchQuery: string;
-}> = ({ users, courses, searchQuery }) => {
+  onCreateSponsoredUser?: (params: {
+    fullName: string;
+    email: string;
+    phone?: string;
+    password: string;
+    tierId: TierId;
+  }) => Promise<{ account: UserAccount; grantOrderId: string }>;
+}> = ({ users, courses, searchQuery, onCreateSponsoredUser }) => {
   const [packFilter, setPackFilter] = useState<'ALL' | 1 | 2 | 3 | 4 | 5>('ALL');
   const [localSearch, setLocalSearch] = useState('');
+  const [modalOpen, setModalOpen] = useState(false);
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [tierId, setTierId] = useState<TierId>('pro');
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [createdBanner, setCreatedBanner] = useState<{
+    fullName: string;
+    email: string;
+    packName: string;
+    price: number;
+    referralCode: string;
+    grantOrderId: string;
+  } | null>(null);
+
+  const resetForm = () => {
+    setFullName('');
+    setEmail('');
+    setPhone('');
+    setPassword('');
+    setShowPassword(false);
+    setTierId('pro');
+    setFormError('');
+  };
+
+  const handleOpenModal = () => {
+    resetForm();
+    setModalOpen(true);
+  };
+
+  const handleCreateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onCreateSponsoredUser || submitting) return;
+    setFormError('');
+
+    const nameErr = validateFullName(fullName);
+    if (nameErr) {
+      setFormError(nameErr);
+      return;
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setFormError('Enter a valid email address for the learner.');
+      return;
+    }
+
+    if (phone.trim()) {
+      const phoneErr = validateIndianPhone(phone);
+      if (phoneErr) {
+        setFormError(phoneErr);
+        return;
+      }
+    }
+
+    const passErr = validatePasswordUpdate(password, password);
+    if (passErr) {
+      setFormError(passErr);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await onCreateSponsoredUser({
+        fullName: fullName.trim(),
+        email: cleanEmail,
+        phone: phone.trim() || undefined,
+        password,
+        tierId,
+      });
+      const grantedTier = getTierById(res.account.tierId);
+      setCreatedBanner({
+        fullName: res.account.fullName,
+        email: res.account.email,
+        packName: grantedTier.packName,
+        price: grantedTier.packagePrice,
+        referralCode: res.account.referralCode,
+        grantOrderId: res.grantOrderId,
+      });
+      setModalOpen(false);
+      resetForm();
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : 'Unable to create sponsored learner account.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const rows = useMemo(() => {
     const q = (localSearch || searchQuery).trim().toLowerCase();
@@ -364,40 +471,82 @@ export const AdminLearnersView: React.FC<{
             </button>
           ))}
         </div>
-        <div className="relative w-full sm:w-64">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="search"
-            value={localSearch}
-            onChange={(e) => setLocalSearch(e.target.value)}
-            placeholder="Filter learners..."
-            className="w-full h-9 pl-8 pr-3 rounded-lg border border-slate-200 bg-[#F8F9FB] text-xs text-slate-800"
-          />
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+          <div className="relative flex-1 sm:w-60">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={localSearch}
+              onChange={(e) => setLocalSearch(e.target.value)}
+              placeholder="Filter learners..."
+              className="w-full h-9 pl-8 pr-3 rounded-lg border border-slate-200 bg-[#F8F9FB] text-xs text-slate-800"
+            />
+          </div>
+          {onCreateSponsoredUser && (
+            <button
+              type="button"
+              onClick={handleOpenModal}
+              data-testid="open-add-sponsored-user-btn"
+              className="h-9 px-3.5 rounded-lg bg-[#C9A227] hover:bg-[#B28D1D] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer shrink-0"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>Add Sponsored User</span>
+            </button>
+          )}
         </div>
       </div>
 
+      {createdBanner && (
+        <div
+          data-testid="sponsored-user-created-banner"
+          className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 flex items-start justify-between gap-3 text-xs text-emerald-900"
+        >
+          <div className="flex items-start gap-2.5">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">
+                Sponsored Account Activated: {createdBanner.fullName} ({createdBanner.email})
+              </p>
+              <p className="text-emerald-800 mt-0.5">
+                {createdBanner.packName} ({formatWholeRupees(createdBanner.price)} value) unlocked •
+                Referral Code: <span className="font-mono font-bold">{createdBanner.referralCode}</span> •
+                Grant ID: <span className="font-mono">{createdBanner.grantOrderId}</span>. Ready for direct Email &amp; Password sign-in.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCreatedBanner(null)}
+            aria-label="Dismiss notice"
+            className="text-emerald-700 hover:text-emerald-950 p-1 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse min-w-[920px]">
+        <table className="w-full text-left border-collapse min-w-[760px]">
           <thead>
             <tr className="border-b border-slate-200 text-[11px] font-semibold text-slate-500">
-              <th className="py-2.5 pr-3">Learner Name</th>
-              <th className="py-2.5 px-3">Email ID &amp; Mobile Number</th>
-              <th className="py-2.5 px-3">Enrollment Status</th>
-              <th className="py-2.5 px-3">Joined Date</th>
-              <th className="py-2.5 px-3">Current Course</th>
-              <th className="py-2.5 px-3">Progress</th>
-              <th className="py-2.5 px-3">Quiz Score</th>
-              <th className="py-2.5 px-3">Referrals</th>
-              <th className="py-2.5 pl-3 text-right">Status</th>
+              <th className="py-2.5 pr-2">Learner Name</th>
+              <th className="py-2.5 px-2">Email ID &amp; Mobile Number</th>
+              <th className="py-2.5 px-2">Enrollment Status</th>
+              <th className="py-2.5 px-2">Joined Date</th>
+              <th className="py-2.5 px-2">Current Course</th>
+              <th className="py-2.5 px-2">Progress</th>
+              <th className="py-2.5 px-2">Quiz Score</th>
+              <th className="py-2.5 px-2">Referrals</th>
+              <th className="py-2.5 pl-2 text-right">Status</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-xs">
             {rows.map((r) => (
               <tr key={r.userId} className="hover:bg-slate-50/70">
-                <td className="py-3 pr-3 font-semibold text-slate-900 whitespace-nowrap">
+                <td className="py-3 pr-2 font-semibold text-slate-900 whitespace-nowrap">
                   {r.fullName}
                 </td>
-                <td className="py-3 px-3 whitespace-nowrap">
+                <td className="py-3 px-2 whitespace-nowrap">
                   <div className="flex flex-col gap-0.5 text-[11px]">
                     <a
                       href={`mailto:${r.email}`}
@@ -406,7 +555,7 @@ export const AdminLearnersView: React.FC<{
                       <Mail className="w-3 h-3 text-slate-400 shrink-0" />
                       <span>{r.email || '—'}</span>
                     </a>
-                    {r.phone ? (
+                    {r.phone && r.phone !== '0000000000' ? (
                       <a
                         href={`tel:+91${r.phone}`}
                         className="inline-flex items-center gap-1.5 font-semibold text-slate-800 hover:text-[#9E7B16] tabular-nums"
@@ -419,18 +568,18 @@ export const AdminLearnersView: React.FC<{
                     )}
                   </div>
                 </td>
-                <td className="py-3 px-3 whitespace-nowrap">
-                  <span className="inline-flex px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-800 text-[11px] font-medium">
+                <td className="py-3 px-2 whitespace-nowrap">
+                  <span className="inline-flex px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 text-[11px] font-medium">
                     {r.enrollmentStatus}
                   </span>
                 </td>
-                <td className="py-3 px-3 text-slate-600 whitespace-nowrap tabular-nums">
+                <td className="py-3 px-2 text-slate-600 whitespace-nowrap tabular-nums">
                   {r.joinedDateLabel}
                 </td>
-                <td className="py-3 px-3 text-slate-700">{r.currentCourseTitle}</td>
-                <td className="py-3 px-3">
-                  <div className="flex items-center gap-2">
-                    <div className="w-16 h-2 rounded-full bg-slate-200 overflow-hidden">
+                <td className="py-3 px-2 text-slate-700 max-w-[160px]">{r.currentCourseTitle}</td>
+                <td className="py-3 px-2">
+                  <div className="flex items-center gap-1.5">
+                    <div className="w-12 h-2 rounded-full bg-slate-200 overflow-hidden">
                       <div
                         className="h-full rounded-full bg-[#C9A227]"
                         style={{ width: `${r.progressPercent}%` }}
@@ -439,11 +588,11 @@ export const AdminLearnersView: React.FC<{
                     <span className="font-semibold text-slate-700">{r.progressPercent}%</span>
                   </div>
                 </td>
-                <td className="py-3 px-3 font-medium text-slate-800">{r.quizScorePercent}%</td>
-                <td className="py-3 px-3 font-semibold text-slate-800">{r.totalReferrals}</td>
-                <td className="py-3 pl-3 text-right">
+                <td className="py-3 px-2 font-medium text-slate-800">{r.quizScorePercent}%</td>
+                <td className="py-3 px-2 font-semibold text-slate-800">{r.totalReferrals}</td>
+                <td className="py-3 pl-2 text-right whitespace-nowrap">
                   <span
-                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                    className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
                       r.status === 'Completed'
                         ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                         : 'bg-amber-50 text-amber-800 border border-amber-200'
@@ -457,6 +606,161 @@ export const AdminLearnersView: React.FC<{
           </tbody>
         </table>
       </div>
+
+      {modalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="add-sponsored-user-title"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 bg-[#FAFBFC]">
+              <div>
+                <h2
+                  id="add-sponsored-user-title"
+                  className="text-sm font-bold text-slate-900 flex items-center gap-2"
+                >
+                  <UserPlus className="w-4 h-4 text-[#B28D1D]" />
+                  Add Sponsored User (Free Pack Grant)
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Create login credentials &amp; unlock a pack at ₹0 without signing out of Admin.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                aria-label="Close modal"
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/70 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateSubmit} className="p-5 space-y-3.5 text-xs">
+              <div className="rounded-lg bg-amber-50 border border-amber-200/80 px-3 py-2 text-[11px] text-amber-900">
+                Grants immediate course &amp; referral access with ₹0 FamGateway charge (logged as Admin Grant, excluded from revenue totals).
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Learner Full Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="e.g. Rohan Verma"
+                  data-testid="sponsor-fullname-input"
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-[#F8F9FB] text-slate-900"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Email Address
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="learner@example.com"
+                  data-testid="sponsor-email-input"
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-[#F8F9FB] text-slate-900"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Mobile Number <span className="text-slate-400 font-normal">(Optional)</span>
+                </label>
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="10-digit Indian mobile number"
+                  data-testid="sponsor-phone-input"
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-[#F8F9FB] text-slate-900"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Login Password
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Min 8 chars with letter & number"
+                    data-testid="sponsor-password-input"
+                    className="w-full h-9 pl-3 pr-9 rounded-lg border border-slate-200 bg-[#F8F9FB] text-slate-900"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800 cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Skill Pack Tier to Unlock
+                </label>
+                <select
+                  value={tierId}
+                  onChange={(e) => setTierId(e.target.value as TierId)}
+                  data-testid="sponsor-tier-select"
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-[#F8F9FB] text-slate-900 font-medium"
+                >
+                  {COMMISSION_TIERS.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.packName} ({formatWholeRupees(t.packagePrice)} • {t.commissionPercent}% Commission)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {formError && (
+                <p
+                  data-testid="sponsor-form-error"
+                  className="text-[11px] font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"
+                >
+                  {formError}
+                </p>
+              )}
+
+              <div className="pt-1 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="h-9 px-3.5 rounded-lg border border-slate-200 text-slate-700 font-semibold hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  data-testid="sponsor-submit-btn"
+                  className="h-9 px-4 rounded-lg bg-[#C9A227] hover:bg-[#B28D1D] disabled:opacity-60 text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>{submitting ? 'Creating Account...' : 'Create & Unlock Pack'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </section>
   );
 };

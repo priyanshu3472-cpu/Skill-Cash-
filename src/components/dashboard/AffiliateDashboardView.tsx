@@ -56,6 +56,7 @@ import {
   type TrendTimeframe,
 } from '../../utils/affiliateDashboardData';
 import { buildAffiliateShareLinks } from '../../utils/referralAttribution';
+import { isSafeExternalHttpUrl } from '../../utils/authValidation';
 import type { BrandCampaignRecord } from '../../utils/adminWorkspace';
 import { downloadBlobSafely, downloadResourcePdf } from '../../utils/downloadUtils';
 
@@ -1732,14 +1733,14 @@ export const AffiliateDashboardView: React.FC<AffiliateDashboardViewProps> = ({
               })}
             </div>
 
-            {(brandCampaigns ?? []).filter((c) => c.status === 'Active').length > 0 && (
+            {(brandCampaigns ?? []).filter((c) => c.status === 'Active' && isSafeExternalHttpUrl(c.targetUrl)).length > 0 && (
               <div className="pt-3 border-t border-[#EAE2D3]">
                 <p className="text-xs font-bold text-[#8B1538] mb-2">
                   Featured Brand Partner Deals
                 </p>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                   {(brandCampaigns ?? [])
-                    .filter((c) => c.status === 'Active')
+                    .filter((c) => c.status === 'Active' && isSafeExternalHttpUrl(c.targetUrl))
                     .map((camp) => (
                       <a
                         key={camp.id}
@@ -1825,15 +1826,21 @@ export const AffiliateDashboardView: React.FC<AffiliateDashboardViewProps> = ({
               </button>
             </div>
             <p className="text-xs text-[#5C534A] break-all">{activeLinkResource.url}</p>
-            <a
-              href={activeLinkResource.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full py-2.5 rounded-lg bg-[#8B1538] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              <span>Open Uploaded Resource</span>
-            </a>
+            {isSafeExternalHttpUrl(activeLinkResource.url) ? (
+              <a
+                href={activeLinkResource.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-2.5 rounded-lg bg-[#8B1538] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Open Uploaded Resource</span>
+              </a>
+            ) : (
+              <p className="text-xs font-medium text-rose-700">
+                External link unavailable because the URL format is invalid.
+              </p>
+            )}
           </div>
         </div>
       )}

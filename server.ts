@@ -7,7 +7,10 @@ import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import { GoogleGenAI } from '@google/genai';
 import type { TierId } from './src/utils/affiliateEngine';
-import { verifyFirebaseAdminBearerHeader } from './src/utils/adminAuth';
+import {
+  verifyFirebaseAdminBearerHeader,
+  verifyFirebaseUserBearerHeader,
+} from './src/utils/adminAuth';
 import { buildFallbackPracticeQuiz } from './src/utils/adminWorkspace';
 import {
   normalizeFullName,
@@ -179,7 +182,14 @@ async function createApp() {
     },
   );
 
-  // Allow cross-origin payment checkout requests from verified static deployments (workers.dev / pages.dev / Cloud Run)
+  // Security & no-store headers on API routes + strict CORS allowlist for payment routes
+  app.use('/api', (_req: Request, res: Response, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    return next();
+  });
+
   app.use(['/api/payments', '/api/health'], (req: Request, res: Response, next) => {
     const origin = req.header('origin');
     if (isAllowedPaymentCorsOrigin(origin, process.env.APP_URL)) {
@@ -432,7 +442,10 @@ async function createApp() {
         const resultObj = (data.result ?? data.data ?? data) as Record<string, unknown>;
         const remoteStatus = String(resultObj.status ?? data.status ?? '').toUpperCase();
         const remoteAmountRaw = resultObj.amount ?? data.amount;
-        const remoteAmount = remoteAmountRaw !== undefined ? Number(remoteAmountRaw) : session.amount;
+        const remoteAmount =
+          remoteAmountRaw !== undefined && remoteAmountRaw !== null && remoteAmountRaw !== ''
+            ? Number(remoteAmountRaw)
+            : session.amount;
 
         if (
           (remoteStatus === 'SUCCESS' || remoteStatus === 'COMPLETED' || remoteStatus === 'PAID') &&
@@ -482,7 +495,7 @@ async function createApp() {
    * Validates a server-signed FamGateway receipt before finalizing user enrollment.
    * Prevents direct onboarding calls or receipt reuse across accounts.
    */
-  app.post('/api/payments/validate-receipt', (req: Request, res: Response) => {
+  app.post('/api/payments/validate-receipt', async (req: Request, res: Response) => {
     const secret = getFamGatewaySecret();
     if (!secret) {
       return res.status(503).json({
@@ -498,14 +511,34 @@ async function createApp() {
     const buyerEmail = typeof body.buyerEmail === 'string' ? body.buyerEmail.trim().toLowerCase() : '';
     const uid = typeof body.uid === 'string' ? body.uid.trim() : '';
 
-    if (!isValidOrderIdParam(orderId) || !isValidPackId(packId) || !uid) {
+    if (
+      !isValidOrderIdParam(orderId) ||
+      !isValidPackId(packId) ||
+      !uid ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail)
+    ) {
       return res.status(400).json({ ok: false, verified: false, error: 'Missing order verification fields.' });
+    }
+
+    const authHeader = req.header('authorization');
+    if (authHeader) {
+      const tokenCheck = await verifyFirebaseUserBearerHeader(authHeader);
+      if (!tokenCheck.ok) {
+        return res.status(tokenCheck.status).json({ ok: false, verified: false, error: tokenCheck.error });
+      }
+      if (tokenCheck.uid !== uid || (tokenCheck.email && tokenCheck.email !== buyerEmail)) {
+        return res.status(403).json({
+          ok: false,
+          verified: false,
+          error: 'Signed-in account does not match receipt buyer identity.',
+        });
+      }
     }
 
     const check = verifyPaymentReceipt(body.receipt, secret, {
       orderId,
       packId,
-      buyerEmail: buyerEmail || undefined,
+      buyerEmail,
     });
     if (!check.ok) {
       return res.status(403).json({ ok: false, verified: false, error: check.error });

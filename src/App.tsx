@@ -15,6 +15,7 @@ import { auth, testFirestoreConnection } from './lib/firebase';
 import {
   checkIsAdminUser,
   completeUserOnboarding,
+  createSponsoredUserByAdmin,
   isFounderAdminEmail,
   createSupportTicket,
   createWithdrawalRequest,
@@ -78,8 +79,16 @@ import {
   captureReferralCodeInStorage,
   clearPendingReferralCode,
   extractReferralFromLocation,
+  generateCandidateReferralCode,
   readPendingReferralCode,
 } from './utils/referralAttribution';
+import {
+  normalizeFullName,
+  normalizeIndianPhone,
+  validateFullName,
+  validateIndianPhone,
+  validatePasswordUpdate,
+} from './utils/authValidation';
 import {
   DEFAULT_ADMIN_SETTINGS,
   buildFallbackPracticeQuiz,
@@ -1222,6 +1231,64 @@ export default function App() {
     };
   };
 
+  const handleCreateSponsoredUser = async (sParams: {
+    fullName: string;
+    email: string;
+    phone?: string;
+    password: string;
+    tierId: TierId;
+  }): Promise<{ account: UserAccount; grantOrderId: string }> => {
+    if (!isSandboxMode && auth.currentUser) {
+      return createSponsoredUserByAdmin(sParams);
+    }
+
+    const nameErr = validateFullName(sParams.fullName);
+    if (nameErr) {
+      throw new Error(nameErr);
+    }
+    const cleanEmail = sParams.email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      throw new Error('Enter a valid email address for the learner.');
+    }
+    if (adminUsersList.some((u) => u.email.toLowerCase() === cleanEmail)) {
+      throw new Error('This learner email already exists in EduCash.');
+    }
+    const rawPhone = (sParams.phone ?? '').trim();
+    let cleanPhone = '0000000000';
+    if (rawPhone) {
+      const phoneErr = validateIndianPhone(rawPhone);
+      if (phoneErr) {
+        throw new Error(phoneErr);
+      }
+      cleanPhone = normalizeIndianPhone(rawPhone);
+    }
+    const passErr = validatePasswordUpdate(sParams.password, sParams.password);
+    if (passErr) {
+      throw new Error(passErr);
+    }
+
+    const trimmedName = normalizeFullName(sParams.fullName).slice(0, 80);
+    const firstName = (trimmedName.split(/\s+/)[0] || 'Learner').slice(0, 40);
+    const grantOrderId = sanitizeFirestoreId('ADM');
+    const newAccount: UserAccount = {
+      userId: sanitizeFirestoreId('usr'),
+      fullName: trimmedName,
+      firstName,
+      email: cleanEmail,
+      phone: cleanPhone,
+      referralCode: generateCandidateReferralCode(trimmedName),
+      referredBy: null,
+      tierId: sParams.tierId,
+      totalReferrals: 0,
+      withdrawalUnlocked: false,
+      hasCompletedPurchase: true,
+      paidOrderId: grantOrderId,
+      createdAt: new Date().toISOString(),
+    };
+    setAdminUsersList((prev) => [newAccount, ...prev]);
+    return { account: newAccount, grantOrderId };
+  };
+
   const verifyMatch = pathname.match(/^\/verify(?:\/([^/]+))?\/?$/i);
   if (verifyMatch) {
     const credentialId = decodeURIComponent(verifyMatch[1] ?? '');
@@ -1290,6 +1357,7 @@ export default function App() {
           resources={resources}
           onSaveResource={handleSaveResource}
           onDeleteResource={handleDeleteResource}
+          onCreateSponsoredUser={handleCreateSponsoredUser}
         />
       );
     }

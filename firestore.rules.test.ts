@@ -57,9 +57,12 @@ test('Dirty Dozen Security Rule Gates are enforced in firestore.rules', () => {
   assert.match(rulesContent, /incoming\(\)\.status == 'Processing'/);
   assert.match(rulesContent, /withdrawalUnlocked == true/);
 
-  // 11. Paid-only onboarding & Founder Margin floor enforced in Firestore rules
+  // 11. Paid-only owner onboarding (FAM-), Admin-only sponsored grants (ADM-), and Founder Margin floor enforced
   assert.match(rulesContent, /incoming\(\)\.hasCompletedPurchase == true/);
   assert.match(rulesContent, /incoming\(\)\.paidOrderId is string/);
+  assert.match(rulesContent, /incoming\(\)\.paidOrderId\.matches\('\^FAM-\[A-Za-z0-9_\\\\-\]\{6,60\}\$'\)/);
+  assert.match(rulesContent, /isAdmin\(\)\s*\n\s*&& incoming\(\)\.paidOrderId\.matches\('\^ADM-\[A-Za-z0-9_\\\\-\]\{6,60\}\$'\)/);
+  assert.match(rulesContent, /\(incoming\(\)\.referrerUid == request\.auth\.uid \|\| isAdmin\(\)\)/);
   assert.match(rulesContent, /incoming\(\)\.paymentVerified == true/);
   assert.match(rulesContent, /incoming\(\)\.founderFundAmount \* 100 >= incoming\(\)\.packagePrice \* 29/);
 });
@@ -231,5 +234,46 @@ test('Tier-1 passive_t1 overrides are never counted toward direct referral unloc
   assert.match(adminAffiliatesContent, /r\.overrideType\s*!==\s*'passive_t1'/);
   assert.match(serviceContent, /computeProgressionFromReferrals[\s\S]*r\.overrideType\s*!==\s*'passive_t1'/);
   assert.equal(/youtubeUrl:\s*'[^']*playlist\?list=/.test(learningContent), false);
+});
+
+test('Order replay, referral inflation, unsafe external URLs, and unverified receipt email mismatches are blocked', () => {
+  const serviceContent = fs.readFileSync(
+    new URL('./src/services/educashRealtime.ts', import.meta.url).pathname,
+    'utf8',
+  );
+  const affiliateDashContent = fs.readFileSync(
+    new URL('./src/components/dashboard/AffiliateDashboardView.tsx', import.meta.url).pathname,
+    'utf8',
+  );
+  const workerContent = fs.readFileSync(
+    new URL('./cloudflare-worker.ts', import.meta.url).pathname,
+    'utf8',
+  );
+  const draftRulesContent = fs.readFileSync(
+    new URL('./DRAFT_firestore.rules', import.meta.url).pathname,
+    'utf8',
+  );
+
+  assert.equal(rulesContent, draftRulesContent);
+  assert.match(rulesContent, /orderId == 'ORD-' \+ incoming\(\)\.paymentOrderId/);
+  assert.match(rulesContent, /referralId == 'REF-' \+ incoming\(\)\.orderId/);
+  assert.match(rulesContent, /referralId == 'REFP-' \+ incoming\(\)\.orderId/);
+  assert.match(rulesContent, /incoming\(\)\.commissionAmount \* 100 <= incoming\(\)\.packagePrice \* 71/);
+  assert.match(rulesContent, /hasCompletedPurchase == true/);
+  assert.match(rulesContent, /data\.targetUrl\.matches\('\^https\?:\/\/\.\*'\)/);
+  assert.match(rulesContent, /data\.attachmentDataUrl\.matches\('\^data:image\/\(jpeg\|jpg\|png\|webp\);base64,\[A-Za-z0-9\+\/=\]\+\$'\)/);
+
+  assert.match(serviceContent, /`ORD-\$\{cleanPaymentOrderId\}`/);
+  assert.match(serviceContent, /`REF-\$\{order\.orderId\}`/);
+  assert.match(serviceContent, /`REFP-\$\{order\.orderId\}`/);
+  assert.match(serviceContent, /isSafeRasterImageDataUrl/);
+  assert.match(serviceContent, /isSafeExternalHttpUrl/);
+  assert.match(affiliateDashContent, /isSafeExternalHttpUrl\(c\.targetUrl\)/);
+  assert.match(affiliateDashContent, /isSafeExternalHttpUrl\(activeLinkResource\.url\)/);
+
+  assert.match(serverContent, /verifyFirebaseUserBearerHeader/);
+  assert.match(serverContent, /X-Content-Type-Options/);
+  assert.match(workerContent, /!rEmail \|\|[\s\S]*rEmail !== buyerEmail/);
+  assert.match(workerContent, /X-Content-Type-Options/);
 });
 

@@ -8,11 +8,19 @@ import {
   resetRememberedPaymentBase,
 } from './paymentClient';
 
-test('isAllowedPaymentCorsOrigin allows localhost, workers.dev, pages.dev, run.app and blocks untrusted origins', () => {
+test('isAllowedPaymentCorsOrigin allows exact EduCash deployment origins and blocks third-party PaaS origins', () => {
   assert.equal(isAllowedPaymentCorsOrigin('https://skill-cash.biou.workers.dev'), true);
   assert.equal(isAllowedPaymentCorsOrigin('https://educash.pages.dev'), true);
-  assert.equal(isAllowedPaymentCorsOrigin('https://ais-pre-demo.asia-east1.run.app'), true);
+  assert.equal(
+    isAllowedPaymentCorsOrigin('https://ais-pre-bmqmzpoo2mhqlasycanmgm-753927247084.asia-east1.run.app'),
+    true,
+  );
+  assert.equal(isAllowedPaymentCorsOrigin('https://custom.educash.in', 'https://custom.educash.in'), true);
   assert.equal(isAllowedPaymentCorsOrigin('http://localhost:3000'), true);
+  assert.equal(isAllowedPaymentCorsOrigin('https://evil.workers.dev'), false);
+  assert.equal(isAllowedPaymentCorsOrigin('https://attacker.pages.dev'), false);
+  assert.equal(isAllowedPaymentCorsOrigin('https://evil.run.app'), false);
+  assert.equal(isAllowedPaymentCorsOrigin('https://attacker.web.app'), false);
   assert.equal(isAllowedPaymentCorsOrigin('http://evil.workers.dev'), false);
   assert.equal(isAllowedPaymentCorsOrigin('https://attacker.example.com'), false);
 });
